@@ -41,11 +41,11 @@ class SuggestTitlesPipeline
         $payload = resolve(Pipeline::class)
             ->send($initialPayload)
             ->through([
-                fn (array $payload, callable $next): array => $this->validateInput($payload, $next),
-                fn (array $payload, callable $next): array => $this->checkRateLimit($payload, $next),
-                fn (array $payload, callable $next): array => $this->executeAiCall($payload, $next),
-                fn (array $payload, callable $next): array => $this->parseResponse($payload, $next),
-                fn (array $payload, callable $next): array => $this->recordGeneration($payload, $next),
+                $this->validateInput(...),
+                $this->checkRateLimit(...),
+                $this->executeAiCall(...),
+                $this->parseResponse(...),
+                $this->recordGeneration(...),
             ])
             ->thenReturn();
 
@@ -120,6 +120,7 @@ class SuggestTitlesPipeline
             'max_tokens' => config('capell-ai-orchestrator.prism.max_tokens', 128),
             'temperature' => 0.7,
             'site_id' => $this->positiveIntOrNull($options['site_id'] ?? null),
+            'user_id' => $options['user_id'] ?? null,
         ];
 
         $response = $this->provider->chat($params);
@@ -155,7 +156,7 @@ class SuggestTitlesPipeline
         /** @var AiResponse $response */
         $response = $payload['ai_response'];
         $context = $this->context($payload);
-        $result = array_map(fn (mixed $value): string => $this->aiString($value), $this->aiArray($payload['result'] ?? []));
+        $result = array_map($this->aiString(...), $this->aiArray($payload['result'] ?? []));
         $resultData = AiGenerationResultData::make(
             actionKey: $input->actionKey,
             output: $result,

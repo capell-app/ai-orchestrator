@@ -2,12 +2,16 @@
 
 declare(strict_types=1);
 
+use Capell\AIOrchestrator\Contracts\AIProviderCallGuard;
+use Capell\AIOrchestrator\Exceptions\AIOrchestratorPolicyGuardrailException;
 use Capell\AIOrchestrator\Exceptions\OpenAICircuitBreakerOpenException;
 use Capell\AIOrchestrator\Support\Ai\AIGenerationCache;
 use Capell\AIOrchestrator\Support\Ai\AiResponse;
 use Capell\AIOrchestrator\Support\Ai\Cache\RateLimitCache;
 use Capell\AIOrchestrator\Support\Ai\PrismProvider;
+use Capell\AIOrchestrator\Support\AIOrchestratorPolicyGuardrailRegistry;
 use Capell\Tests\Support\FailingPrismTransport;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
 use Prism\Prism\Enums\FinishReason;
@@ -363,3 +367,40 @@ function installFailingPrismTransport(Throwable $failure): FailingPrismTransport
 
     return $transport;
 }
+
+it('stops a retry refused by policy without counting it as a provider failure', function (): void {
+    Cache::flush();
+    $transport = installFailingPrismTransport(new ConnectionException('connection failed'));
+    $guard = Mockery::mock(AIProviderCallGuard::class);
+    $guard->shouldReceive('denialFor')->twice()->andReturn(null, 'Budget reached.');
+    resolve(AIOrchestratorPolicyGuardrailRegistry::class)->registerProviderCallGuard('retry-budget', $guard);
+    $provider = new PrismProvider(['max_retries' => 3, 'retry_delay_ms' => 0]);
+
+    expect(fn (): AiResponse => $provider->chat(['messages' => [['role' => 'user', 'content' => 'Suggest a title']]]))
+        ->toThrow(AIOrchestratorPolicyGuardrailException::class, 'Budget reached.');
+    expect($transport->calls)->toBe(1)
+        ->and(Cache::get($provider->circuitBreakerKey()))->toBe(['failures' => 1]);
+});
+
+it('keeps the provider circuit clear when the spend guard fails with a SQLSTATE', function (): void {
+    $transport = installFailingPrismTransport(new ConnectionException('Unexpected provider send'));
+    $databaseFailure = new class extends PDOException
+    {
+        public function __construct()
+        {
+            parent::__construct('Spend report table unavailable.');
+            $this->code = 'HY000';
+        }
+    };
+    $failure = new QueryException('testing', 'select 1', [], $databaseFailure);
+    $guard = Mockery::mock(AIProviderCallGuard::class);
+    $guard->shouldReceive('denialFor')->andThrow($failure);
+    resolve(AIOrchestratorPolicyGuardrailRegistry::class)->registerProviderCallGuard('spend-report-error', $guard);
+    $provider = new PrismProvider(['max_retries' => 3, 'retry_delay_ms' => 0]);
+    $provider->resetCircuitBreaker();
+
+    expect(fn (): AiResponse => $provider->chat(['messages' => [['role' => 'user', 'content' => 'Suggest a title']]]))
+        ->toThrow(QueryException::class);
+    expect($transport->calls)->toBe(0)
+        ->and(Cache::get($provider->circuitBreakerKey()))->toBeNull();
+});

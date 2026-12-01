@@ -4,18 +4,19 @@ declare(strict_types=1);
 
 namespace Capell\AIOrchestrator\Support\Ai;
 
+use Capell\AIOrchestrator\Actions\Ai\AssertProviderCallAllowedAction;
 use Capell\AIOrchestrator\Contracts\ProviderOutputValidator;
 use Capell\AIOrchestrator\Data\Ai\MeasuredUsageData;
 use Capell\AIOrchestrator\Data\Ai\ProviderAttemptEvidenceData;
 use Capell\AIOrchestrator\Data\Ai\ProviderCallAuthorizationData;
 use Capell\AIOrchestrator\Data\Ai\ProviderExecutionResultData;
+use Capell\AIOrchestrator\Data\Ai\ValidatedProviderOutputData;
 use Capell\AIOrchestrator\Enums\Ai\ContractRefusal;
 use Capell\AIOrchestrator\Enums\Ai\ExecutionValidity;
 use Capell\AIOrchestrator\Enums\Ai\ManagedProviderClaimStatus;
 use Capell\AIOrchestrator\Enums\Ai\ProviderAttemptOutcome;
 use Capell\AIOrchestrator\Enums\Ai\RetryClassification;
 use Capell\AIOrchestrator\Exceptions\AiContractRefusedException;
-use Capell\AIOrchestrator\Exceptions\AIOrchestratorPolicyGuardrailException;
 use Capell\AIOrchestrator\Exceptions\AiProviderOutputTruncatedException;
 use Capell\AIOrchestrator\Exceptions\ManagedProviderDispatchInterruptedException;
 use Capell\AIOrchestrator\Exceptions\ManagedProviderPersistenceException;
@@ -24,23 +25,24 @@ use Capell\AIOrchestrator\Exceptions\OpenAICircuitBreakerOpenException;
 use Capell\AIOrchestrator\Support\Ai\Redaction\PromptRedactor;
 use Capell\AIOrchestrator\Support\Ai\Redaction\RedactionResultData;
 use Capell\AIOrchestrator\Support\Ai\Redaction\RegexPromptRedactor;
-use Capell\AIOrchestrator\Support\AIOrchestratorPolicyGuardrailRegistry;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\RequestException;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Sleep;
 use LogicException;
 use Prism\Prism\Enums\FinishReason;
 use Prism\Prism\Enums\Provider;
+use Prism\Prism\Exceptions\PrismException;
 use Prism\Prism\Exceptions\PrismProviderOverloadedException;
 use Prism\Prism\Exceptions\PrismRateLimitedException;
 use Prism\Prism\Facades\Prism;
 use Prism\Prism\Schema\RawSchema;
 use Prism\Prism\Structured\Response as PrismStructuredResponse;
 use Prism\Prism\Text\Response as PrismTextResponse;
-use RuntimeException;
 use Throwable;
 
 class PrismProvider
@@ -102,9 +104,10 @@ class PrismProvider
         try {
             $authorization->assertUsable($operationIdentity, $stageIdentity, $fencingToken, $this->now());
 
-            if (! hash_equals($authorization->requestDigest, $this->managedRequestDigest($params))) {
+            if (! $this->matchesManagedRequestDigest($authorization->requestDigest, $params)) {
                 throw new AiContractRefusedException(ContractRefusal::IdentityMismatch, 'The provider request does not match the authorized request digest.');
             }
+
             if ($authorization->validatedOutputIdentity !== $validatedOutputIdentity
                 || $authorization->validatorPolicyIdentity !== $outputValidator->policyIdentity()
                 || ! hash_equals($authorization->validatorPolicyDigest, $outputValidator->policyDigest())) {
@@ -120,17 +123,18 @@ class PrismProvider
             if ((int) ceil(mb_strlen($systemPrompt . $userPrompt) / 4) > $authorization->allowance->inputTokens) {
                 throw new AiContractRefusedException(ContractRefusal::AllowanceExceeded, 'The conservative input-token estimate exceeds the authorization.');
             }
-        } catch (AiContractRefusedException $exception) {
-            return ProviderExecutionResultData::refused($authorization->providerCallIdempotencyKey, $exception->refusal, $this->errorCode($exception));
+        } catch (AiContractRefusedException $aiContractRefusedException) {
+            return ProviderExecutionResultData::refused($authorization->providerCallIdempotencyKey, $aiContractRefusedException->refusal, $this->errorCode($aiContractRefusedException));
         }
 
-        $repository = $this->managedCalls ?? app(ManagedProviderCallRepository::class);
+        $repository = $this->managedCalls ?? resolve(ManagedProviderCallRepository::class);
         $claim = $repository->claim($authorization, $this->now(), $this->managedLeaseSeconds(), max(3600, $this->intConfig('managed_recovery_seconds', 2_592_000)));
         if ($claim->status === ManagedProviderClaimStatus::Replayed && $claim->replayedResult !== null) {
             $result = $claim->replayedResult;
 
             return new ProviderExecutionResultData($result->providerCallIdentity, $result->validity, $result->validatedOutputIdentity, $result->validatedOutputDigest, $result->retryClassification, $result->refusal, $result->errorCode, $result->usage, $result->output, true, $result->attempts);
         }
+
         if ($claim->status !== ManagedProviderClaimStatus::Acquired || $claim->leaseToken === null) {
             $refusal = match ($claim->status) {
                 ManagedProviderClaimStatus::InProgress => ContractRefusal::InProgress,
@@ -160,6 +164,11 @@ class PrismProvider
             // Two inputs that differ only in masked values must not share an authorisation.
             'redaction' => $redaction instanceof RedactionResultData ? hash('sha256', json_encode($redaction->replacements, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)) : null,
         ];
+        $userId = $this->providerCallUserId($params);
+        if ($userId !== null) {
+            $identity['user_id'] = $userId;
+        }
+
         // Added only in schema mode, so digests issued before schema mode existed stay valid.
         $schema = $this->responseSchema($params);
         if ($schema !== null) {
@@ -198,7 +207,7 @@ class PrismProvider
      */
     public function canCallInThisContext(): bool
     {
-        return ! (($this->config['require_queue_for_web'] ?? false) === true && ! app()->runningInConsole());
+        return ($this->config['require_queue_for_web'] ?? false) !== true || app()->runningInConsole();
     }
 
     public function handles(): string
@@ -250,9 +259,13 @@ class PrismProvider
                 return true;
             }
 
-            $statusCode = $currentException->getCode();
+            $statusCode = match (true) {
+                $currentException instanceof RequestException => $currentException->response->status(),
+                $currentException instanceof PrismException => $currentException->getCode(),
+                default => 0,
+            };
 
-            if (in_array($statusCode, [408, 409, 425, 429], true) || $statusCode >= 500) {
+            if (in_array($statusCode, [408, 409, 425, 429], true) || (is_int($statusCode) && $statusCode >= 500 && $statusCode <= 599)) {
                 return true;
             }
 
@@ -260,6 +273,23 @@ class PrismProvider
         } while ($currentException instanceof Throwable);
 
         return false;
+    }
+
+    /** @param array<array-key, mixed> $params */
+    private function matchesManagedRequestDigest(string $digest, array $params): bool
+    {
+        if (hash_equals($digest, $this->managedRequestDigest($params))) {
+            return true;
+        }
+
+        if ($this->providerCallUserId($params) === null) {
+            return false;
+        }
+
+        // Existing authorisations without an actor remain valid when the caller adds one.
+        unset($params['user_id']);
+
+        return hash_equals($digest, $this->managedRequestDigest($params));
     }
 
     /**
@@ -290,7 +320,7 @@ class PrismProvider
         $recoverySeconds = max(3600, $this->intConfig('managed_recovery_seconds', 2_592_000));
 
         $lastAttempt = $attempts === [] ? null : $attempts[array_key_last($attempts)];
-        if ($lastAttempt !== null && ! ($lastAttempt->outcome === ProviderAttemptOutcome::FailedBeforeUsage && $lastAttempt->retryClassification === RetryClassification::Retryable)) {
+        if ($lastAttempt !== null && ($lastAttempt->outcome !== ProviderAttemptOutcome::FailedBeforeUsage || $lastAttempt->retryClassification !== RetryClassification::Retryable)) {
             if ($lastAttempt->outcome === ProviderAttemptOutcome::HandoffStarted) {
                 $lastAttempt = new ProviderAttemptEvidenceData($authorization->providerCallIdempotencyKey, $lastAttempt->attempt, ProviderAttemptOutcome::OutcomeUnknown, RetryClassification::Terminal, null, ContractRefusal::ProviderOutcomeUnknown->value);
                 $attempts = $this->replaceLastAttempt($attempts, $lastAttempt);
@@ -301,25 +331,26 @@ class PrismProvider
         }
 
         for ($attemptNumber = count($attempts) + 1; $attemptNumber <= $maximumAttempts; $attemptNumber++) {
+            $guardPassed = false;
+
             try {
+                AssertProviderCallAllowedAction::run($model, $this->providerCallUserId($params));
+                $guardPassed = true;
                 $authorization->assertUsable($operationIdentity, $stageIdentity, $fencingToken, $this->now());
-            } catch (AiContractRefusedException $exception) {
-                return $this->persistManagedResult($repository, $authorization, $leaseToken, ProviderExecutionResultData::refused($authorization->providerCallIdempotencyKey, $exception->refusal, $this->errorCode($exception), RetryClassification::Terminal, $attempts), $recoverySeconds);
-            }
 
-            $handoff = new ProviderAttemptEvidenceData($authorization->providerCallIdempotencyKey, $attemptNumber, ProviderAttemptOutcome::HandoffStarted, RetryClassification::NotApplicable, null, null);
-            $attempts[] = $handoff;
-            $repository->appendAttempt($authorization, $leaseToken, $handoff, $this->now(), $leaseSeconds);
-            $afterDispatch = $this->config['after_managed_dispatch'] ?? null;
-            if (is_callable($afterDispatch)) {
-                try {
-                    $afterDispatch($handoff);
-                } catch (Throwable $exception) {
-                    throw new ManagedProviderDispatchInterruptedException($exception);
+                $handoff = new ProviderAttemptEvidenceData($authorization->providerCallIdempotencyKey, $attemptNumber, ProviderAttemptOutcome::HandoffStarted, RetryClassification::NotApplicable, null, null);
+                $repository->appendAttempt($authorization, $leaseToken, $handoff, $this->now(), $leaseSeconds);
+                $attempts[] = $handoff;
+
+                $afterDispatch = $this->config['after_managed_dispatch'] ?? null;
+                if (is_callable($afterDispatch)) {
+                    try {
+                        $afterDispatch($handoff);
+                    } catch (Throwable $exception) {
+                        throw new ManagedProviderDispatchInterruptedException($exception);
+                    }
                 }
-            }
 
-            try {
                 $response = $this->sendPrism($providerName, $model, $systemPrompt, $userMessage, $maxTokens, $temperature, $authorization->providerHeaderIdentity()->value, $responseSchema);
                 $usageValue = $this->usageFromResponse($response);
                 if ($usageValue === null) {
@@ -329,6 +360,7 @@ class PrismProvider
 
                     return $this->persistManagedResult($repository, $authorization, $leaseToken, new ProviderExecutionResultData($authorization->providerCallIdempotencyKey, ExecutionValidity::Invalid, null, null, RetryClassification::Terminal, ContractRefusal::MissingUsage, ContractRefusal::MissingUsage->value, null, null, false, $attempts), $recoverySeconds);
                 }
+
                 $usage = new MeasuredUsageData($authorization->providerCallIdempotencyKey, 1, $this->promptTokens($usageValue), $this->completionTokens($usageValue), $providerName, $model, $this->prismRunIdentity($response), 'prism', true);
                 $attemptEvidence = new ProviderAttemptEvidenceData($authorization->providerCallIdempotencyKey, $attemptNumber, ProviderAttemptOutcome::Reported, RetryClassification::NotApplicable, $usage, null);
                 $attempts = $this->replaceLastAttempt($attempts, $attemptEvidence);
@@ -339,28 +371,46 @@ class PrismProvider
                 } catch (AiContractRefusedException $exception) {
                     return $this->persistManagedResult($repository, $authorization, $leaseToken, ProviderExecutionResultData::refused($authorization->providerCallIdempotencyKey, $exception->refusal, $this->errorCode($exception), RetryClassification::Terminal, $attempts), $recoverySeconds);
                 }
+
                 if ($responseSchema !== null && $response->finishReason === FinishReason::Length) {
                     return $this->persistManagedResult($repository, $authorization, $leaseToken, new ProviderExecutionResultData($authorization->providerCallIdempotencyKey, ExecutionValidity::Invalid, null, null, RetryClassification::Terminal, ContractRefusal::OutputTruncated, ContractRefusal::OutputTruncated->value, null, null, false, $attempts), $recoverySeconds);
                 }
+
                 try {
                     $validatedOutput = $outputValidator->validate($validatedOutputIdentity, $this->restoredOutput($response->text, $redaction));
                 } catch (Throwable) {
                     return $this->persistManagedResult($repository, $authorization, $leaseToken, new ProviderExecutionResultData($authorization->providerCallIdempotencyKey, ExecutionValidity::Invalid, null, null, RetryClassification::Terminal, ContractRefusal::InvalidOutput, ContractRefusal::InvalidOutput->value, null, null, false, $attempts), $recoverySeconds);
                 }
-                if ($validatedOutput === null || $validatedOutput->identity !== $validatedOutputIdentity) {
+
+                if (! $validatedOutput instanceof ValidatedProviderOutputData || $validatedOutput->identity !== $validatedOutputIdentity) {
                     return $this->persistManagedResult($repository, $authorization, $leaseToken, new ProviderExecutionResultData($authorization->providerCallIdempotencyKey, ExecutionValidity::Invalid, null, null, RetryClassification::Terminal, ContractRefusal::InvalidOutput, ContractRefusal::InvalidOutput->value, null, null, false, $attempts), $recoverySeconds);
                 }
 
                 return $this->persistManagedResult($repository, $authorization, $leaseToken, ProviderExecutionResultData::fromValidatedOutput($authorization->providerCallIdempotencyKey, $validatedOutput, $usage, $attempts), $recoverySeconds);
             } catch (Throwable $exception) {
+                if (count($attempts) < $attemptNumber) {
+                    if ($guardPassed && $exception instanceof AiContractRefusedException) {
+                        return $this->persistManagedResult($repository, $authorization, $leaseToken, ProviderExecutionResultData::refused($authorization->providerCallIdempotencyKey, $exception->refusal, $this->errorCode($exception), RetryClassification::Terminal, $attempts), $recoverySeconds);
+                    }
+
+                    try {
+                        $repository->dropLease($authorization, $leaseToken);
+                    } catch (Throwable $releaseFailure) {
+                        report(new ManagedProviderPersistenceException($releaseFailure));
+                    }
+
+                    throw $exception;
+                }
+
                 if ($exception instanceof ManagedProviderResultCommittedException || $exception instanceof ManagedProviderDispatchInterruptedException || $exception instanceof ManagedProviderPersistenceException) {
                     throw $exception;
                 }
+
                 $attemptEvidence = new ProviderAttemptEvidenceData($authorization->providerCallIdempotencyKey, $attemptNumber, ProviderAttemptOutcome::OutcomeUnknown, RetryClassification::Terminal, null, $this->errorCode($exception));
                 $attempts = $this->replaceLastAttempt($attempts, $attemptEvidence);
                 $this->resolveManagedAttempt($repository, $authorization, $leaseToken, $attemptEvidence, $leaseSeconds);
 
-                $refusal = $this->managedPostHandoffFailure($exception);
+                $refusal = $this->managedPostHandoffFailure();
 
                 return $this->persistManagedResult($repository, $authorization, $leaseToken, ProviderExecutionResultData::failed($authorization->providerCallIdempotencyKey, $refusal->value, $this->managedPostHandoffRetryClassification(), $attempts, $refusal), $recoverySeconds);
             }
@@ -376,10 +426,12 @@ class PrismProvider
             if (is_callable($beforeComplete)) {
                 $beforeComplete($result);
             }
+
             $repository->complete($authorization, $leaseToken, $result, $this->now(), $recoverySeconds);
-        } catch (Throwable $exception) {
-            throw new ManagedProviderPersistenceException($exception);
+        } catch (Throwable $throwable) {
+            throw new ManagedProviderPersistenceException($throwable);
         }
+
         $afterCommit = $this->config['after_managed_commit'] ?? null;
         if (is_callable($afterCommit)) {
             try {
@@ -411,7 +463,7 @@ class PrismProvider
 
     private function now(): CarbonImmutable
     {
-        $now = $this->clock === null ? CarbonImmutable::now() : ($this->clock)();
+        $now = $this->clock instanceof Closure ? ($this->clock)() : CarbonImmutable::now();
         if (! $now instanceof CarbonImmutable) {
             throw new LogicException('Managed provider clock must return CarbonImmutable.');
         }
@@ -427,7 +479,7 @@ class PrismProvider
         return max($physicalTimeout + $persistenceMargin, $this->intConfig('managed_lease_seconds', 120));
     }
 
-    private function managedPostHandoffFailure(Throwable $exception): ContractRefusal
+    private function managedPostHandoffFailure(): ContractRefusal
     {
         return ContractRefusal::ProviderOutcomeUnknown;
     }
@@ -441,8 +493,8 @@ class PrismProvider
     {
         try {
             $repository->resolveAttempt($authorization, $leaseToken, $attempt, $this->now(), $leaseSeconds);
-        } catch (Throwable $exception) {
-            throw new ManagedProviderPersistenceException($exception);
+        } catch (Throwable $throwable) {
+            throw new ManagedProviderPersistenceException($throwable);
         }
     }
 
@@ -476,6 +528,7 @@ class PrismProvider
         if ($responseSchema !== null) {
             $requestIdentity['response_schema'] = $this->schemaDigest($responseSchema);
         }
+
         $cacheKey = $this->generationCache?->keyForRequest($requestIdentity);
 
         if ($cacheKey !== null) {
@@ -495,64 +548,22 @@ class PrismProvider
             }
         }
 
-        $this->assertProviderCallAllowed($model);
-
-        throw_if($this->isCircuitOpen($model), OpenAICircuitBreakerOpenException::class);
-
+        $userId = $this->providerCallUserId($params) ?? Auth::id();
         $idempotencySource = $this->scalarString($params['idempotency_key'] ?? $cacheKey ?? json_encode($requestIdentity));
         $idempotencyKey = hash('sha256', $idempotencySource);
-        $attempt = 0;
-        $lastException = null;
         $startTime = microtime(true);
 
-        while ($attempt < $this->maxRetries) {
+        for ($attempt = 1; ; $attempt++) {
+            AssertProviderCallAllowedAction::run($model, $userId);
+            if ($attempt === 1) {
+                throw_if($this->isCircuitOpen($model), OpenAICircuitBreakerOpenException::class);
+            }
+
             try {
                 $response = $this->sendPrism($providerName, $model, $systemPrompt, $userMessage, $maxTokens, $temperature, $idempotencyKey, $responseSchema);
-                if ($responseSchema !== null && $response->finishReason === FinishReason::Length) {
-                    // Not retryable: a second request would be cut off at the same limit.
-                    throw new AiProviderOutputTruncatedException($model);
-                }
 
-                $duration = microtime(true) - $startTime;
-                $this->resetCircuitBreaker($model);
-                $usage = $this->usageFromResponse($response);
-                $promptTokens = $this->promptTokens($usage);
-                $completionTokens = $this->completionTokens($usage);
-                $totalTokens = $promptTokens + $completionTokens;
-
-                Log::debug('AI API Call Metrics', [
-                    'provider' => $providerName,
-                    'model' => $model,
-                    'total_tokens' => $totalTokens,
-                    'duration_ms' => round($duration * 1000, 2),
-                ]);
-
-                $aiResponse = new AiResponse(
-                    content: $response->text,
-                    tokensUsed: $totalTokens,
-                    model: $model,
-                    duration: $duration,
-                    metadata: [
-                        'prompt_tokens' => $promptTokens,
-                        'completion_tokens' => $completionTokens,
-                        'cache_hit' => false,
-                        'idempotency_key' => $idempotencyKey,
-                        'site_id' => $siteId,
-                    ],
-                );
-
-                if ($cacheKey !== null) {
-                    // The cache holds the raw provider text, never originals restored into it.
-                    $this->generationCache->put($cacheKey, $aiResponse);
-                }
-
-                return $redaction instanceof RedactionResultData && ($this->config['restore_redacted_output'] ?? false) === true
-                    ? new AiResponse($this->restoredOutput($aiResponse->content, $redaction), $aiResponse->tokensUsed, $aiResponse->model, $aiResponse->duration, $aiResponse->metadata)
-                    : $aiResponse;
+                break;
             } catch (Throwable $e) {
-                $attempt++;
-                $lastException = $e;
-
                 if (! $this->isRetryable($e)) {
                     Log::warning('AI API request rejected without retry', [
                         'provider' => $providerName,
@@ -572,7 +583,7 @@ class PrismProvider
                 ]);
 
                 if ($attempt >= $this->maxRetries) {
-                    throw $lastException;
+                    throw $e;
                 }
 
                 $delay = $this->retryDelay * (2 ** ($attempt - 1));
@@ -581,7 +592,47 @@ class PrismProvider
             }
         }
 
-        throw $lastException ?? new RuntimeException('Unknown AI provider error');
+        if ($responseSchema !== null && $response->finishReason === FinishReason::Length) {
+            // Not retryable: a second request would be cut off at the same limit.
+            throw new AiProviderOutputTruncatedException($model);
+        }
+
+        $duration = microtime(true) - $startTime;
+        $this->resetCircuitBreaker($model);
+        $usage = $this->usageFromResponse($response);
+        $promptTokens = $this->promptTokens($usage);
+        $completionTokens = $this->completionTokens($usage);
+        $totalTokens = $promptTokens + $completionTokens;
+
+        Log::debug('AI API Call Metrics', [
+            'provider' => $providerName,
+            'model' => $model,
+            'total_tokens' => $totalTokens,
+            'duration_ms' => round($duration * 1000, 2),
+        ]);
+
+        $aiResponse = new AiResponse(
+            content: $response->text,
+            tokensUsed: $totalTokens,
+            model: $model,
+            duration: $duration,
+            metadata: [
+                'prompt_tokens' => $promptTokens,
+                'completion_tokens' => $completionTokens,
+                'cache_hit' => false,
+                'idempotency_key' => $idempotencyKey,
+                'site_id' => $siteId,
+            ],
+        );
+
+        if ($cacheKey !== null) {
+            // The cache holds the raw provider text, never originals restored into it.
+            $this->generationCache->put($cacheKey, $aiResponse);
+        }
+
+        return $redaction instanceof RedactionResultData && ($this->config['restore_redacted_output'] ?? false) === true
+            ? new AiResponse($this->restoredOutput($aiResponse->content, $redaction), $aiResponse->tokensUsed, $aiResponse->model, $aiResponse->duration, $aiResponse->metadata)
+            : $aiResponse;
     }
 
     /**
@@ -716,17 +767,12 @@ class PrismProvider
         return [implode("\n\n", $systemPrompts), implode("\n\n", $userMessages)];
     }
 
-    private function assertProviderCallAllowed(string $model): void
+    /** @param array<array-key, mixed> $params */
+    private function providerCallUserId(array $params): int|string|null
     {
-        $userId = auth()->id();
+        $userId = $params['user_id'] ?? null;
 
-        foreach (resolve(AIOrchestratorPolicyGuardrailRegistry::class)->providerCallGuards() as $guard) {
-            $denial = $guard->denialFor($model, is_int($userId) || is_string($userId) ? $userId : null);
-
-            if ($denial !== null) {
-                throw new AIOrchestratorPolicyGuardrailException($denial);
-            }
-        }
+        return is_int($userId) || (is_string($userId) && trim($userId) !== '') ? $userId : null;
     }
 
     private function assertModelAllowed(string $model): void

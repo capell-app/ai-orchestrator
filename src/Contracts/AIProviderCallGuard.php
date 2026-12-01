@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Capell\AIOrchestrator\Contracts;
 
+use Capell\AIOrchestrator\Data\Ai\ProviderCallDenialData;
+
 /**
  * Checked immediately before a request leaves for the AI provider, for every caller,
  * including those that do not go through a registered capability.
@@ -11,7 +13,7 @@ namespace Capell\AIOrchestrator\Contracts;
 interface AIProviderCallGuard
 {
     /**
-     * Returns a message explaining why the call must not go ahead, or null to allow it.
+     * Returns a translatable denial, a literal message, or null to allow the call.
      */
-    public function denialFor(string $model, int|string|null $userId): ?string;
+    public function denialFor(string $model, int|string|null $userId): ProviderCallDenialData|string|null;
 }

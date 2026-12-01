@@ -42,11 +42,11 @@ class GenerateContentPipeline
         $payload = resolve(Pipeline::class)
             ->send($initialPayload)
             ->through([
-                fn (array $payload, callable $next): array => $this->validateInput($payload, $next),
-                fn (array $payload, callable $next): array => $this->checkRateLimit($payload, $next),
-                fn (array $payload, callable $next): array => $this->executeAiCall($payload, $next),
-                fn (array $payload, callable $next): array => $this->parseResponse($payload, $next),
-                fn (array $payload, callable $next): array => $this->recordGeneration($payload, $next),
+                $this->validateInput(...),
+                $this->checkRateLimit(...),
+                $this->executeAiCall(...),
+                $this->parseResponse(...),
+                $this->recordGeneration(...),
             ])
             ->thenReturn();
 
@@ -113,6 +113,7 @@ class GenerateContentPipeline
             'max_tokens' => config('capell-ai-orchestrator.prism.max_tokens', 4096),
             'temperature' => 0.7,
             'site_id' => $this->positiveIntOrNull($options['site_id'] ?? null),
+            'user_id' => $options['user_id'] ?? null,
         ];
 
         $response = $this->provider->chat($params);

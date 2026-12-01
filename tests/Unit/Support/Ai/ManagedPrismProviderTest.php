@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Capell\AIOrchestrator\Contracts\AIProviderCallGuard;
 use Capell\AIOrchestrator\Contracts\ProviderOutputValidator;
 use Capell\AIOrchestrator\Data\Ai\ManagedProviderCallClaimData;
 use Capell\AIOrchestrator\Data\Ai\ProviderAttemptEvidenceData;
@@ -14,15 +15,18 @@ use Capell\AIOrchestrator\Enums\Ai\ExecutionValidity;
 use Capell\AIOrchestrator\Enums\Ai\ManagedProviderClaimStatus;
 use Capell\AIOrchestrator\Enums\Ai\ProviderAttemptOutcome;
 use Capell\AIOrchestrator\Enums\Ai\RetryClassification;
+use Capell\AIOrchestrator\Exceptions\ManagedProviderPersistenceException;
 use Capell\AIOrchestrator\Models\ManagedProviderCall;
 use Capell\AIOrchestrator\Support\Ai\ManagedProviderCallRepository;
 use Capell\AIOrchestrator\Support\Ai\PrismProvider;
+use Capell\AIOrchestrator\Support\AIOrchestratorPolicyGuardrailRegistry;
 use Capell\AIOrchestrator\Tests\Fixtures\AcceptingProviderOutputValidator;
 use Capell\AIOrchestrator\Tests\Fixtures\ManagedProviderOverlapState;
 use Capell\Tests\Support\FailingPrismTransport;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Exceptions;
 use Prism\Prism\Enums\FinishReason;
 use Prism\Prism\Exceptions\PrismException;
 use Prism\Prism\Exceptions\PrismRateLimitedException;
@@ -398,4 +402,73 @@ it('derives a lease beyond the maximum physical timeout and persistence margin',
 
     expect($overlapClaim->status)->toBe(ManagedProviderClaimStatus::InProgress)
         ->and($result->validity)->toBe(ExecutionValidity::Validated);
+});
+
+it('lets a managed call retry after the spend guard fails before handoff', function (): void {
+    Cache::flush();
+    app()->instance('prism', new \Prism\Prism\Prism);
+    $fake = Prism::fake([new PrismTextResponse(collect(), 'generated', FinishReason::Stop, [], [], new Usage(11, 7), new Meta('guard-recovery', 'model-x'), collect())]);
+    $guard = Mockery::mock(AIProviderCallGuard::class);
+    $guard->shouldReceive('denialFor')->once()->andThrow(new RuntimeException('Spend report unavailable.'));
+    $guard->shouldReceive('denialFor')->andReturnNull();
+    resolve(AIOrchestratorPolicyGuardrailRegistry::class)->registerProviderCallGuard('guard-recovery', $guard);
+    $provider = new PrismProvider(['model' => 'model-x', 'max_retries' => 1]);
+    $params = ['messages' => [['role' => 'user', 'content' => 'Generate']], 'max_tokens' => 20];
+    $authorization = managedPrismAuthorization($provider, $params);
+
+    expect(fn (): ProviderExecutionResultData => $provider->authorizedChat($authorization, 'operation-1', 'stage-1', 4, 'output', managedOutputValidator(), $params))
+        ->toThrow(RuntimeException::class, 'Spend report unavailable.');
+    $fake->assertCallCount(0);
+
+    $result = $provider->authorizedChat($authorization, 'operation-1', 'stage-1', 4, 'output', managedOutputValidator(), $params);
+
+    expect($result->validity)->toBe(ExecutionValidity::Validated);
+    $fake->assertCallCount(1);
+});
+
+it('surfaces the original spend guard error when releasing the managed lease also fails', function (): void {
+    Exceptions::fake();
+    $fake = Prism::fake();
+    $originalFailure = new RuntimeException('Spend report unavailable.');
+    $guard = Mockery::mock(AIProviderCallGuard::class);
+    $guard->shouldReceive('denialFor')->once()->andThrow($originalFailure);
+    resolve(AIOrchestratorPolicyGuardrailRegistry::class)->registerProviderCallGuard('guard-release-failure', $guard);
+    $releaseFailure = new RuntimeException('Lease storage unavailable.');
+    ManagedProviderCall::updating(function (ManagedProviderCall $call) use ($releaseFailure): void {
+        if ($call->isDirty('lease_token') && $call->lease_token === null) {
+            throw $releaseFailure;
+        }
+    });
+
+    $provider = new PrismProvider(['model' => 'model-x', 'max_retries' => 1]);
+    $params = ['messages' => [['role' => 'user', 'content' => 'Generate']], 'max_tokens' => 20];
+    $authorization = managedPrismAuthorization($provider, $params);
+
+    $surfacedFailure = null;
+    try {
+        $provider->authorizedChat($authorization, 'operation-1', 'stage-1', 4, 'output', managedOutputValidator(), $params);
+    } catch (Throwable $throwable) {
+        $surfacedFailure = $throwable;
+    }
+
+    expect($surfacedFailure)->toBe($originalFailure);
+    Exceptions::assertReported(fn (ManagedProviderPersistenceException $throwable): bool => $throwable->getPrevious() === $releaseFailure);
+    $fake->assertCallCount(0);
+});
+
+it('honours an existing managed authorisation when the caller starts supplying the actor', function (): void {
+    Cache::flush();
+    app()->instance('prism', new \Prism\Prism\Prism);
+    $fake = Prism::fake([new PrismTextResponse(collect(), 'generated', FinishReason::Stop, [], [], new Usage(11, 7), new Meta('legacy-digest', 'model-x'), collect())]);
+    $provider = new PrismProvider(['model' => 'model-x', 'max_retries' => 1]);
+    $params = ['messages' => [['role' => 'user', 'content' => 'Generate']], 'max_tokens' => 20];
+    $authorization = managedPrismAuthorization($provider, $params);
+    $guard = Mockery::mock(AIProviderCallGuard::class);
+    $guard->shouldReceive('denialFor')->once()->with('model-x', 42)->andReturnNull();
+    resolve(AIOrchestratorPolicyGuardrailRegistry::class)->registerProviderCallGuard('actor', $guard);
+
+    $result = $provider->authorizedChat($authorization, 'operation-1', 'stage-1', 4, 'output', managedOutputValidator(), [...$params, 'user_id' => 42]);
+
+    expect($result->validity)->toBe(ExecutionValidity::Validated);
+    $fake->assertCallCount(1);
 });

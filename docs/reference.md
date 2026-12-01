@@ -81,6 +81,7 @@ AI Orchestrator is an **Available** Capell package in the **Capell AI** product 
 
 ### Actions
 
+- `AssertProviderCallAllowedAction`
 - `BuildManagedProviderExecutionReceiptAction`
 - `GeneratorPageContentAction`
 - `PruneAiGenerationPayloadsAction`
@@ -108,6 +109,7 @@ AI Orchestrator is an **Available** Capell package in the **Capell AI** product 
 - `ProviderAttemptEvidenceData`
 - `ProviderCallAllowanceData`
 - `ProviderCallAuthorizationData`
+- `ProviderCallDenialData`
 - `ProviderExecutionResultData`
 - `ProviderIdempotencyHeaderData`
 - `TerminalSettlementResultData`

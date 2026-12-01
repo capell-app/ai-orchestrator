@@ -39,16 +39,19 @@ final readonly class ManagedProviderCallRepository
             if (! hash_equals($call->authorization_digest, $authorization->digest()) || ! hash_equals($call->request_digest, $authorization->requestDigest)) {
                 return new ManagedProviderCallClaimData(ManagedProviderClaimStatus::IdentityMismatch);
             }
+
             if ($call->state === ManagedProviderCallState::Terminal) {
                 if ($call->recovery_expires_at->isBefore($now)) {
                     return new ManagedProviderCallClaimData(ManagedProviderClaimStatus::RecoveryExpired);
                 }
+
                 if (! is_array($call->terminal_result)) {
                     throw new RuntimeException('Terminal provider call is missing its immutable result.');
                 }
 
                 return new ManagedProviderCallClaimData(ManagedProviderClaimStatus::Replayed, replayedResult: ProviderExecutionResultData::fromCanonicalArray($call->terminal_result));
             }
+
             if ($call->lease_token !== null && $call->lease_expires_at?->isAfter($now)) {
                 return new ManagedProviderCallClaimData(ManagedProviderClaimStatus::InProgress);
             }
@@ -72,10 +75,12 @@ final readonly class ManagedProviderCallRepository
             if ($attempt->providerCallIdentity !== $authorization->providerCallIdempotencyKey || $attempt->outcome !== ProviderAttemptOutcome::HandoffStarted) {
                 throw new RuntimeException('Managed provider attempt identity does not match its authorization.');
             }
+
             $attempts = $call->attempts;
             if ($attempt->attempt !== count($attempts) + 1) {
                 throw new RuntimeException('Managed provider attempt sequence is not contiguous.');
             }
+
             $attempts[] = $attempt->toCanonicalArray();
             $call->forceFill(['attempts' => $attempts, 'lease_expires_at' => $now->addSeconds($leaseSeconds)])->save();
         }, 3);
@@ -91,8 +96,18 @@ final readonly class ManagedProviderCallRepository
             if (! is_array($existing) || ($existing['outcome'] ?? null) !== ProviderAttemptOutcome::HandoffStarted->value || $attempt->providerCallIdentity !== $authorization->providerCallIdempotencyKey) {
                 throw new RuntimeException('Managed provider attempt resolution does not match a durable dispatch.');
             }
+
             $attempts[$index] = $attempt->toCanonicalArray();
             $call->forceFill(['attempts' => $attempts, 'lease_expires_at' => $now->addSeconds($leaseSeconds)])->save();
+        }, 3);
+    }
+
+    public function dropLease(ProviderCallAuthorizationData $authorization, string $leaseToken): void
+    {
+        $this->database->transaction(function () use ($authorization, $leaseToken): void {
+            $this->ownedRunningCall($authorization, $leaseToken)
+                ->forceFill(['lease_token' => null, 'lease_expires_at' => null])
+                ->save();
         }, 3);
     }
 
@@ -103,6 +118,7 @@ final readonly class ManagedProviderCallRepository
             if ($result->providerCallIdentity !== $authorization->providerCallIdempotencyKey || $this->canonicalAttempts($result->attempts) !== $call->attempts) {
                 throw new RuntimeException('Managed provider terminal result does not match its durable attempt ledger.');
             }
+
             $call->forceFill(['state' => ManagedProviderCallState::Terminal, 'lease_token' => null, 'lease_expires_at' => null, 'terminal_result' => $result->toCanonicalArray(), 'terminal_at' => $now, 'recovery_expires_at' => $now->addSeconds($recoverySeconds)])->save();
         }, 3);
     }
@@ -122,7 +138,7 @@ final readonly class ManagedProviderCallRepository
      */
     private function hydrateAttempts(array $attempts): array
     {
-        return array_map(static fn (array $attempt): ProviderAttemptEvidenceData => ProviderAttemptEvidenceData::fromCanonicalArray($attempt), array_values($attempts));
+        return array_map(ProviderAttemptEvidenceData::fromCanonicalArray(...), array_values($attempts));
     }
 
     /** @param list<ProviderAttemptEvidenceData> $attempts
