@@ -18,7 +18,7 @@ Its marketplace diagram is explicitly labelled as illustrative Beta contract art
 
 ## Where to review it
 
-Go to **System → AI Orchestrator** to open the **AI Orchestrator Capability Catalogue**. This is a review screen, not a content-generation tool: it lists the AI modules and capabilities currently registered by installed packages, together with each capability's approval level, required ability, and underlying action.
+Go to **System > AI Orchestrator** to open the **AI Orchestrator Capability Catalogue**. This is a review screen, not a content-generation tool: it lists the AI modules and capabilities currently registered by installed packages, together with each capability's approval level, required ability, and underlying action.
 
 Use it when an AI feature is unexpectedly unavailable, when checking what an installed package contributes, or when your developer is reviewing permissions and approval boundaries. It does not run a capability, change its approval level, or approve generated content.
 

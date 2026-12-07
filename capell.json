@@ -40,6 +40,7 @@
     "contributes": [
         {
             "type": "admin-page",
+            "label": "AI Orchestrator Capability Catalogue",
             "class": "Capell\\AIOrchestrator\\Manifest\\AiOrchestratorAdminPageContribution",
             "pageClass": "Capell\\AIOrchestrator\\Filament\\Pages\\AIOrchestratorCapabilityCatalogPage",
             "labelKey": "capell-ai-orchestrator::package.catalog_title"
@@ -60,6 +61,9 @@
             "frequency": "daily"
         }
     ],
+    "uninstall": {
+        "dataBehaviour": "keeps"
+    },
     "database": {
         "migrations": true,
         "settings": true,

@@ -48,6 +48,7 @@ it('positions the package as headless ai orchestration infrastructure', function
         ->and(data_get($manifest, 'security.externalHttpClients.clients'))->toBe([PrismProvider::class])
         ->and(data_get($manifest, 'contributes'))->toContain([
             'type' => 'admin-page',
+            'label' => 'AI Orchestrator Capability Catalogue',
             'class' => AiOrchestratorAdminPageContribution::class,
             'pageClass' => AIOrchestratorCapabilityCatalogPage::class,
             'labelKey' => 'capell-ai-orchestrator::package.catalog_title',
