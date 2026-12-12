@@ -15,8 +15,10 @@ use Capell\AIOrchestrator\Enums\AiProviderProblem;
 use Capell\AIOrchestrator\Settings\AIOrchestratorSettings;
 use Capell\AIOrchestrator\Support\Ai\AiProviderConfiguration;
 use Capell\Core\Actions\Ai\RecordAiProvenanceAction;
+use Capell\Core\Actions\ContentLocks\FindConflictingContentLockAction;
 use Capell\Core\Data\Ai\AiProvenanceRecordData;
 use Capell\Core\Enums\AiDisclosure;
+use Capell\Core\Models\ContentLock;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\CheckboxList;
@@ -31,6 +33,7 @@ use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Components\Wizard;
 use Filament\Schemas\Components\Wizard\Step;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
@@ -357,6 +360,17 @@ final class AiAssistantPageResourceExtender implements ResourceHeaderActionExten
             return;
         }
 
+        // Another editor's lock: apply nothing and record no provenance, the same refusal a save gets. Without this the
+        // text still lands in the open form and a review request is written against a page someone else is editing.
+        if ($this->isHeldByAnotherEditor($this->resolveRecord($livewire))) {
+            Notification::make()
+                ->title(__('capell-admin::message.content_lock_read_only'))
+                ->danger()
+                ->send();
+
+            return;
+        }
+
         $selectedFields = $this->selectedFieldsFrom($formState['fields'] ?? null);
         $apply = is_array($formState['apply'] ?? null) ? $formState['apply'] : [];
         $data = $livewire->data;
@@ -390,6 +404,16 @@ final class AiAssistantPageResourceExtender implements ResourceHeaderActionExten
             ->title(trans_choice('capell-ai-orchestrator::package.ai_assistant_applied', $appliedCount, ['count' => $appliedCount]))
             ->success()
             ->send();
+    }
+
+    private function isHeldByAnotherEditor(?Model $record): bool
+    {
+        $user = Auth::user();
+
+        return $record instanceof Model
+            && $record->exists
+            && $user instanceof Authenticatable
+            && FindConflictingContentLockAction::run($record, $user) instanceof ContentLock;
     }
 
     /**

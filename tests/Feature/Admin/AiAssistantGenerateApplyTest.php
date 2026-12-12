@@ -12,6 +12,7 @@ use Capell\AIOrchestrator\Tests\Fixtures\AiAssistantFormHost;
 use Capell\Core\Actions\Ai\HasUnreviewedAiContentAction;
 use Capell\Core\Enums\AiDisclosure;
 use Capell\Core\Models\AiProvenance;
+use Capell\Core\Models\ContentLock;
 use Capell\Core\Models\Page;
 use Capell\Tests\Fixtures\Models\User;
 use Capell\Tests\Support\SchemaStateHarness;
@@ -276,4 +277,48 @@ it('records nothing when no assistant output reached the page', function (): voi
 
     expect(AiProvenance::query()->count())->toBe(0)
         ->and(HasUnreviewedAiContentAction::run($page))->toBeFalse();
+});
+
+// Catches: the assistant filling a page another editor has open and writing an unreviewed-AI record against it (CAP-4994).
+it('applies nothing and records no provenance when another editor holds the page lock', function (): void {
+    $editor = User::factory()->create();
+    $other = User::factory()->create();
+    $this->actingAs($editor);
+    $page = Page::factory()->create();
+    ContentLock::query()->create([
+        'user_id' => $other->getKey(),
+        'model_type' => $page->getMorphClass(),
+        'model_id' => $page->getKey(),
+        'expires_at' => now()->addMinutes(10),
+    ]);
+
+    $host = applyAiAssistantSelectionsToPage($page, [
+        'targetLanguageId' => 2,
+        'fields' => ['title'],
+        'apply' => ['title' => 'Should not land'],
+    ]);
+
+    expect(asArray(asArray($host->data['translations'] ?? null)['uuid-fr'] ?? null)['title'])->toBe('Old FR')
+        ->and(AiProvenance::query()->count())->toBe(0)
+        ->and(HasUnreviewedAiContentAction::run($page))->toBeFalse();
+});
+
+it('applies the output when the editor holds the lock themselves', function (): void {
+    $editor = User::factory()->create();
+    $this->actingAs($editor);
+    $page = Page::factory()->create();
+    ContentLock::query()->create([
+        'user_id' => $editor->getKey(),
+        'model_type' => $page->getMorphClass(),
+        'model_id' => $page->getKey(),
+        'expires_at' => now()->addMinutes(10),
+    ]);
+
+    $host = applyAiAssistantSelectionsToPage($page, [
+        'targetLanguageId' => 2,
+        'fields' => ['title'],
+        'apply' => ['title' => 'New FR Title'],
+    ]);
+
+    expect(asArray(asArray($host->data['translations'] ?? null)['uuid-fr'] ?? null)['title'])->toBe('New FR Title');
 });

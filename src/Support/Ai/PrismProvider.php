@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Capell\AIOrchestrator\Support\Ai;
 
 use Capell\AIOrchestrator\Actions\Ai\AssertProviderCallAllowedAction;
+use Capell\AIOrchestrator\Actions\Ai\RecordAiGenerationAction;
 use Capell\AIOrchestrator\Contracts\ProviderOutputValidator;
 use Capell\AIOrchestrator\Data\Ai\MeasuredUsageData;
 use Capell\AIOrchestrator\Data\Ai\ProviderAttemptEvidenceData;
@@ -22,6 +23,7 @@ use Capell\AIOrchestrator\Exceptions\ManagedProviderDispatchInterruptedException
 use Capell\AIOrchestrator\Exceptions\ManagedProviderPersistenceException;
 use Capell\AIOrchestrator\Exceptions\ManagedProviderResultCommittedException;
 use Capell\AIOrchestrator\Exceptions\OpenAICircuitBreakerOpenException;
+use Capell\AIOrchestrator\Models\AIGenerationHistory;
 use Capell\AIOrchestrator\Support\Ai\Redaction\PromptRedactor;
 use Capell\AIOrchestrator\Support\Ai\Redaction\RedactionResultData;
 use Capell\AIOrchestrator\Support\Ai\Redaction\RegexPromptRedactor;
@@ -52,6 +54,8 @@ class PrismProvider
     private const int FAILURE_THRESHOLD = 5;
 
     private const int CIRCUIT_TIMEOUT = 300;
+
+    private const string MANAGED_USAGE_ACTION = 'managed_generation';
 
     protected int $maxRetries;
 
@@ -184,8 +188,8 @@ class PrismProvider
     }
 
     /**
-     * Whether the configured Prism provider has what it needs to be called: an API key, or for
-     * a keyless provider such as Ollama, a URL.
+     * Whether the configured Prism provider has what it needs to be called: an API key (saved in
+     * AI settings, or in the host's Prism configuration), or for a keyless provider such as Ollama, a URL.
      */
     public function hasCredentials(): bool
     {
@@ -197,6 +201,10 @@ class PrismProvider
         }
 
         $field = array_key_exists('api_key', $settings) ? 'api_key' : 'url';
+
+        if ($field === 'api_key' && $this->providerConfigFor($provider) !== []) {
+            return true;
+        }
 
         return is_string($settings[$field] ?? null) && trim($settings[$field]) !== '';
     }
@@ -226,6 +234,25 @@ class PrismProvider
         $modelName = $model ?? $this->scalarString($this->config['model'] ?? 'gpt-4o');
 
         return self::CIRCUIT_BREAKER_KEY_PREFIX . ':' . strtolower($providerName) . ':' . strtolower($modelName);
+    }
+
+    /**
+     * The Prism provider configuration for a call to the named provider: the API key saved in AI
+     * settings, which takes the place of the host's Prism configuration key, when that provider is
+     * the one chosen in AI settings. Other callers of Prism (image generation, say) pass it too.
+     *
+     * @return array<string, string>
+     */
+    public function providerConfigFor(string $providerName): array
+    {
+        $key = $this->config['api_key'] ?? null;
+        $saved = $this->scalarString($this->config['provider'] ?? 'openai');
+
+        if (! is_string($key) || trim($key) === '' || $this->resolveProvider($providerName) !== $this->resolveProvider($saved)) {
+            return [];
+        }
+
+        return ['api_key' => $key];
     }
 
     protected function resolveProvider(string $name): Provider
@@ -365,6 +392,7 @@ class PrismProvider
                 $attemptEvidence = new ProviderAttemptEvidenceData($authorization->providerCallIdempotencyKey, $attemptNumber, ProviderAttemptOutcome::Reported, RetryClassification::NotApplicable, $usage, null);
                 $attempts = $this->replaceLastAttempt($attempts, $attemptEvidence);
                 $this->resolveManagedAttempt($repository, $authorization, $leaseToken, $attemptEvidence, $leaseSeconds);
+                $this->recordManagedUsage($usage, $params);
 
                 try {
                     $usage->assertWithin($authorization);
@@ -417,6 +445,27 @@ class PrismProvider
         }
 
         return $this->persistManagedResult($repository, $authorization, $leaseToken, ProviderExecutionResultData::failed($authorization->providerCallIdempotencyKey, ContractRefusal::RetryExhausted->value, RetryClassification::Retryable, $attempts, ContractRefusal::RetryExhausted), $recoverySeconds);
+    }
+
+    /**
+     * Adds a managed call's tokens to the generation history, which usage limits and reports
+     * total up. Recorded as soon as the provider reports them, because rejected output has
+     * used them too. Callers of authorizedChat() must not record the same call again.
+     *
+     * @param  array<array-key, mixed>  $params
+     */
+    private function recordManagedUsage(MeasuredUsageData $usage, array $params): void
+    {
+        // The provider has already answered, so a failed write is reported rather than thrown.
+        rescue(fn (): AIGenerationHistory => RecordAiGenerationAction::run([
+            'action' => self::MANAGED_USAGE_ACTION,
+            'model' => $usage->modelIdentity,
+            'site_id' => $this->positiveIntOrNull($params['site_id'] ?? null),
+            'created_by_user_id' => $this->positiveIntOrNull($this->providerCallUserId($params)),
+            'prompt_tokens' => $usage->inputTokens,
+            'completion_tokens' => $usage->outputTokens,
+            'total_tokens' => $usage->inputTokens + $usage->outputTokens,
+        ]));
     }
 
     private function persistManagedResult(ManagedProviderCallRepository $repository, ProviderCallAuthorizationData $authorization, string $leaseToken, ProviderExecutionResultData $result, int $recoverySeconds): ProviderExecutionResultData
@@ -685,7 +734,7 @@ class PrismProvider
 
         if ($responseSchema === null) {
             return Prism::text()
-                ->using($this->resolveProvider($providerName), $model)
+                ->using($this->resolveProvider($providerName), $model, $this->providerConfigFor($providerName))
                 ->withSystemPrompt($systemPrompt)
                 ->withPrompt($userMessage)
                 ->withMaxTokens($maxTokens)
@@ -695,7 +744,7 @@ class PrismProvider
         }
 
         return Prism::structured()
-            ->using($this->resolveProvider($providerName), $model)
+            ->using($this->resolveProvider($providerName), $model, $this->providerConfigFor($providerName))
             ->withSchema(new RawSchema('capell_response', $responseSchema))
             ->withSystemPrompt($systemPrompt)
             ->withPrompt($userMessage)

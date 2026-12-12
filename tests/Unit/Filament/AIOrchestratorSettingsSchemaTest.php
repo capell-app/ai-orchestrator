@@ -89,15 +89,15 @@ function aiOrchestratorSettingsSchema(): Schema
 function aiOrchestratorPromptHelperTranslations(): array
 {
     return [
-        'title_generation' => 'Controls whether the Admin Assistant offers title suggestions. Direct capability calls are not disabled by this setting; when a suggestion runs, configured title prompts are sent to the external AI provider.',
-        'title_generation_system' => 'System instructions sent to the external AI provider for title suggestions. Settings are resolved once per process; restart long-lived queue workers after changing them.',
-        'title_generation_user_template' => 'User prompt template for title suggestions. Supported tokens: {{content}}, {{current_title}}, and {{keywords}}. Leave tokens unchanged so runtime substitution can provide their values.',
-        'meta_description' => 'Controls whether the Admin Assistant offers meta description suggestions. Direct capability calls are not disabled by this setting; when a suggestion runs, configured prompts are sent to the external AI provider.',
-        'meta_description_system' => 'System instructions sent to the external AI provider for meta description suggestions. Settings are resolved once per process; restart long-lived queue workers after changing them.',
-        'meta_description_user_template' => 'User prompt template for meta description suggestions. Supported tokens: {{content}} and {{keywords}}. Leave tokens unchanged so runtime substitution can provide their values.',
-        'content_generation' => 'Controls whether the Admin Assistant offers content generation and refactoring. Direct capability calls are not disabled by this setting; when generation runs, configured prompts are sent to the external AI provider.',
-        'content_generation_system' => 'System instructions sent to the external AI provider for content generation and refactoring. Settings are resolved once per process; restart long-lived queue workers after changing them.',
-        'content_generation_user_template' => 'User prompt template for content generation and refactoring. Supported tokens: {{content}}, {{current_title}}, {{keywords}}, {{target_length}}, and {{refactor}}. Leave tokens unchanged so runtime substitution can provide their values.',
+        'title_generation' => 'Turns title suggestions on or off. Direct capability calls still work. Prompts go to the external AI provider.',
+        'title_generation_system' => 'Instructions sent to the external AI provider for title suggestions. Restart queue workers after changing them.',
+        'title_generation_user_template' => 'Prompt for title suggestions. Tokens: {{content}}, {{current_title}}, {{keywords}}. Leave them unchanged.',
+        'meta_description' => 'Turns meta description suggestions on or off. Direct calls still work. Prompts go to the external AI provider.',
+        'meta_description_system' => 'Instructions sent to the external AI provider for meta descriptions. Restart queue workers after changing them.',
+        'meta_description_user_template' => 'Prompt for meta description suggestions. Tokens: {{content}} and {{keywords}}. Leave them unchanged so values fill in.',
+        'content_generation' => 'Turns content generation and refactoring on or off. Direct calls still work. Prompts go to the external AI provider.',
+        'content_generation_system' => 'Instructions sent to the external AI provider for content generation. Restart queue workers after changing them.',
+        'content_generation_user_template' => 'Content prompt. Tokens: {{content}}, {{current_title}}, {{keywords}}, {{target_length}}, {{refactor}}. Keep them as is.',
     ];
 }
 
