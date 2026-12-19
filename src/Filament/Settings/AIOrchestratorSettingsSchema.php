@@ -12,6 +12,7 @@ use Filament\Forms\Components\TagsInput;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Override;
@@ -34,7 +35,7 @@ class AIOrchestratorSettingsSchema implements HasSchema
                 ->revealable()
                 ->autocomplete(false)
                 // The saved key is never sent to the browser, and a blank field keeps it.
-                ->afterStateHydrated(fn (TextInput $component) => $component->state(null))
+                ->afterStateHydrated(fn (TextInput $component): TextInput => $component->state(null))
                 ->dehydrated(fn (?string $state): bool => filled($state)),
             Grid::make()
                 ->statePath('prompts')
@@ -69,6 +70,44 @@ class AIOrchestratorSettingsSchema implements HasSchema
                         ->numeric()
                         ->minValue(1)
                         ->placeholder(is_scalar($days = config('capell-ai-orchestrator.retention.generation_payload_days')) ? (string) $days : null),
+                    Checkbox::make('media_ai')
+                        ->label(__('capell-ai-orchestrator::package.settings_media_ai'))
+                        ->helperText(__('capell-ai-orchestrator::package.settings_media_ai_info'))
+                        ->default(true),
+                    Section::make(__('capell-ai-orchestrator::spend-caps.settings_heading'))
+                        ->description(__('capell-ai-orchestrator::spend-caps.settings_heading_info'))
+                        ->columns(2)
+                        ->columnSpanFull()
+                        ->schema([
+                            TextInput::make('spend_monthly_budget')
+                                ->label(__('capell-ai-orchestrator::spend-caps.settings_monthly_budget'))
+                                ->helperText(__('capell-ai-orchestrator::spend-caps.settings_monthly_budget_info'))
+                                ->numeric()
+                                ->required()
+                                ->minValue(0),
+                            TextInput::make('spend_per_user_daily_limit')
+                                ->label(__('capell-ai-orchestrator::spend-caps.settings_per_user_daily_limit'))
+                                ->helperText(__('capell-ai-orchestrator::spend-caps.settings_per_user_daily_limit_info'))
+                                ->numeric()
+                                ->required()
+                                ->minValue(0),
+                            TextInput::make('spend_warning_percent')
+                                ->label(__('capell-ai-orchestrator::spend-caps.settings_warning_percent'))
+                                ->helperText(__('capell-ai-orchestrator::spend-caps.settings_warning_percent_info'))
+                                ->integer()
+                                ->required()
+                                ->minValue(0)
+                                ->maxValue(100),
+                            TextInput::make('spend_warning_email')
+                                ->label(__('capell-ai-orchestrator::spend-caps.settings_warning_email'))
+                                ->helperText(__('capell-ai-orchestrator::spend-caps.settings_warning_email_info'))
+                                ->email()
+                                ->dehydrateStateUsing(static fn (?string $state): string => $state ?? ''),
+                            Checkbox::make('spend_hard_stop')
+                                ->label(__('capell-ai-orchestrator::spend-caps.settings_hard_stop'))
+                                ->helperText(__('capell-ai-orchestrator::spend-caps.settings_hard_stop_info'))
+                                ->columnSpanFull(),
+                        ]),
                     Checkbox::make('redact_personal_data')
                         ->label(__('capell-ai-orchestrator::package.settings_redact_personal_data'))
                         ->helperText(__('capell-ai-orchestrator::package.settings_redact_personal_data_info'))
@@ -79,6 +118,9 @@ class AIOrchestratorSettingsSchema implements HasSchema
                     TextInput::make('rate_limiting_requests_per_minute')
                         ->label(__('capell-ai-orchestrator::package.settings_rate_limiting'))
                         ->helperText(__('capell-ai-orchestrator::package.settings_rate_limiting_info'))
+                        // The limit is stored as a number, which a plain text field refuses to save.
+                        ->integer()
+                        ->minValue(1)
                         ->placeholder(is_scalar($requestsPerMinute = config('capell-ai-orchestrator.rate_limiting.requests_per_minute')) ? (string) $requestsPerMinute : null),
                     Grid::make(2)
                         ->columnSpanFull()
@@ -90,6 +132,7 @@ class AIOrchestratorSettingsSchema implements HasSchema
                             Grid::make()
                                 ->columnSpanFull()
                                 ->visible(fn (Get $get): bool => $get('title_generation') === true)
+                                ->dehydratedWhenHidden()
                                 ->schema([
                                     Textarea::make('title_generation_system')
                                         ->label(__('capell-ai-orchestrator::package.settings_prompt_system'))
@@ -111,6 +154,7 @@ class AIOrchestratorSettingsSchema implements HasSchema
                             Grid::make()
                                 ->columnSpanFull()
                                 ->visible(fn (Get $get): bool => $get('meta_description') === true)
+                                ->dehydratedWhenHidden()
                                 ->schema([
                                     Textarea::make('meta_description_system')
                                         ->label(__('capell-ai-orchestrator::package.settings_prompt_system'))
@@ -132,6 +176,7 @@ class AIOrchestratorSettingsSchema implements HasSchema
                             Grid::make()
                                 ->columnSpanFull()
                                 ->visible(fn (Get $get): bool => $get('content_generation') === true)
+                                ->dehydratedWhenHidden()
                                 ->schema([
                                     Textarea::make('content_generation_system')
                                         ->label(__('capell-ai-orchestrator::package.settings_prompt_system'))

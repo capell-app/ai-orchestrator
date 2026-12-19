@@ -7,20 +7,19 @@
     "capellApiVersion": "^1.0",
     "version": "2.0.0",
     "launchStatus": "preview",
-    "description": "Sets up the AI service, key and brand voice that Capell's AI features share, and adds an AI Assistant button to the page editor.",
+    "description": "Sets up the AI service, key, brand voice and spend limits that Capell's AI features share, and adds an AI Assistant button to the page editor.",
     "product": {
         "group": "Capell AI",
         "tier": "free",
         "bundle": "ai"
     },
     "namespace": "Capell\\AIOrchestrator",
-    "surfaces": ["admin"],
+    "surfaces": ["admin", "console"],
     "dependencies": {
         "requires": ["capell-app/admin", "capell-app/core"],
         "supports": [
             "capell-app/ai-creator",
-            "capell-app/content-sections",
-            "capell-app/media-ai",
+            "capell-app/media-library",
             "capell-app/seo-suite",
             "capell-app/translation-manager"
         ],
@@ -46,6 +45,13 @@
             "labelKey": "capell-ai-orchestrator::package.catalog_title"
         },
         {
+            "type": "admin-page",
+            "label": "AI usage",
+            "class": "Capell\\AiSpendCaps\\Manifest\\AiSpendCapsAdminPageContribution",
+            "pageClass": "Capell\\AiSpendCaps\\Filament\\Pages\\AiUsagePage",
+            "labelKey": "capell-ai-orchestrator::spend-caps.usage_title"
+        },
+        {
             "type": "console-command",
             "class": "Capell\\AIOrchestrator\\Manifest\\AiOrchestratorPruneScheduleContribution",
             "commands": ["capell:ai-orchestrator:prune-generation-payloads"],
@@ -59,6 +65,33 @@
             "command": "capell:ai-orchestrator:prune-generation-payloads",
             "name": "capell-ai-orchestrator-prune-generation-payloads",
             "frequency": "daily"
+        },
+        {
+            "type": "configurator",
+            "class": "Capell\\MediaAI\\Manifest\\MediaAIEditActionContribution",
+            "extenderClass": "Capell\\MediaAI\\Filament\\MediaAIEditActionExtender",
+            "tag": "capell-admin:media-edit-actions"
+        },
+        {
+            "type": "console-command",
+            "class": "Capell\\MediaAI\\Manifest\\MediaAIBatchCommandContribution",
+            "commands": ["media-ai:doctor-batch"],
+            "commandClasses": [
+                "Capell\\MediaAI\\Console\\Commands\\QueueImageDoctorBatchCommand"
+            ]
+        },
+        {
+            "type": "console-command",
+            "class": "Capell\\MediaAI\\Manifest\\MediaAIRestoreMetadataCommandContribution",
+            "commands": ["media-ai:restore-metadata"],
+            "commandClasses": [
+                "Capell\\MediaAI\\Console\\Commands\\RestoreImageDoctorMetadataCommand"
+            ]
+        },
+        {
+            "type": "health-check",
+            "class": "Capell\\MediaAI\\Manifest\\MediaAIHealthContribution",
+            "checkClass": "Capell\\MediaAI\\Health\\MediaAIHealthCheck"
         }
     ],
     "uninstall": {
@@ -78,11 +111,23 @@
         "setup": null,
         "demo": null,
         "doctor": null,
-        "prune": "capell:ai-orchestrator:prune-generation-payloads"
+        "prune": "capell:ai-orchestrator:prune-generation-payloads",
+        "doctorBatch": "media-ai:doctor-batch",
+        "restoreMetadata": "media-ai:restore-metadata"
     },
     "settings": ["Capell\\AIOrchestrator\\Settings\\AIOrchestratorSettings"],
-    "permissions": [],
-    "capabilities": ["ai-orchestrator", "ai-orchestrator-admin"],
+    "permissions": ["View:AiUsagePage"],
+    "capabilities": [
+        "ai-orchestrator",
+        "ai-orchestrator-admin",
+        "media-ai",
+        "media-ai-admin",
+        "media-ai-console",
+        "media-ai-batch",
+        "media-ai-alt-caption-generation",
+        "media-ai-missing-alt-workflow",
+        "ai-spend-caps"
+    ],
     "security": {
         "riskTier": "standard",
         "publicSurface": {
@@ -126,11 +171,15 @@
         "externalHttpClients": {
             "requiresTimeouts": true,
             "requiresSecretRedaction": true,
-            "clients": ["Capell\\AIOrchestrator\\Support\\Ai\\PrismProvider"]
+            "clients": [
+                "Capell\\AIOrchestrator\\Support\\Ai\\PrismProvider",
+                "Capell\\MediaAI\\Support\\HttpImageEditingProvider",
+                "Capell\\MediaAI\\Support\\HttpWebsiteMediaAcquisitionProvider"
+            ]
         },
         "adminSurface": {
-            "authorization": "panel-auth",
-            "permissions": []
+            "authorization": "permissions",
+            "permissions": ["View:AiUsagePage"]
         }
     },
     "performance": {
@@ -152,6 +201,34 @@
             "class": "Capell\\AIOrchestrator\\Health\\AiOrchestratorHealthCheck",
             "severity": "critical",
             "surface": "admin"
+        },
+        {
+            "key": "media-ai.provider-adapter",
+            "label": "Image doctor provider adapter is resolved through the Media AI contract.",
+            "class": "Capell\\MediaAI\\Health\\MediaAIHealthCheck",
+            "severity": "critical",
+            "surface": "admin"
+        },
+        {
+            "key": "media-ai.edit-action",
+            "label": "AI media edit action remains hidden until a real image doctor is bound.",
+            "class": "Capell\\MediaAI\\Health\\MediaAIHealthCheck",
+            "severity": "critical",
+            "surface": "admin"
+        },
+        {
+            "key": "media-ai.structured-request",
+            "label": "Media AI sends structured operation and instruction data to provider adapters.",
+            "class": "Capell\\MediaAI\\Health\\MediaAIHealthCheck",
+            "severity": "warning",
+            "surface": "admin"
+        },
+        {
+            "key": "ai-spend-caps.package-health",
+            "label": "AI spend limits are registered with AI Orchestrator and the AI usage history table exists.",
+            "class": "Capell\\AiSpendCaps\\Health\\AiSpendCapsHealthCheck",
+            "severity": "important",
+            "surface": "admin"
         }
     ],
     "commercial": {
@@ -162,7 +239,7 @@
     },
     "marketplace": {
         "summary": "Connect your own AI service once, then let editors draft titles, descriptions and text for review.",
-        "description": "For administrators who want AI help in the page editor with their own account and controls. Choose from OpenAI, Anthropic, Google Gemini or a self-hosted Ollama. Edit the prompt templates for titles, meta descriptions and content, and switch each one on or off. The key is stored encrypted and never shown again. The text of each request and result is cleared after 30 days by default, and a usage record stays. A read-only catalogue screen under System lists the AI features that other packages have registered. Spend limits are not included.",
+        "description": "For administrators who want AI help in the page editor with their own account and controls. Choose OpenAI, Anthropic, Google Gemini or a self-hosted Ollama, edit the prompts for titles, descriptions and content, and switch each on or off. The key is stored encrypted. Request text is cleared after 30 days by default. A switch adds a Doctor image button to photos, using an image service your developer connects. Set a monthly budget and a daily limit for each person, and an AI usage page shows where the estimated money went.",
         "problem": "You want AI help with titles and descriptions without pasting your content into a random website.",
         "outcome": "Editors get reviewable AI suggestions in the page editor, guided by your brand voice.",
         "faq": [
@@ -179,8 +256,16 @@
                 "answer": "By default, emails and phone numbers are swapped for placeholders before text is sent. Names and addresses are not, so keep them out of anything you ask the assistant to work on."
             },
             {
+                "question": "Does image editing replace the original photo?",
+                "answer": "No. Each edit is saved as a new image beside the original, which is never replaced. The button stays unavailable until your developer connects an image-editing service, and you can switch it off on the AI settings screen."
+            },
+            {
                 "question": "Can I make the drafts sound like my organisation?",
                 "answer": "Yes. An administrator can set a brand voice with a tone, words to avoid and examples. Drafts come back in the language version the editor picked."
+            },
+            {
+                "question": "Can I limit what AI requests cost?",
+                "answer": "Yes. Set one monthly budget across all sites and a daily limit for each person on the AI settings screen. Requests stop once either is used up, or you can keep only the warning email and the usage page. Costs are estimates from the text each request used, so they will not match your provider's invoice exactly, and images are not priced."
             }
         ],
         "screenshots": [

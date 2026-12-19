@@ -6,6 +6,8 @@ use Capell\AIOrchestrator\Filament\Pages\AIOrchestratorCapabilityCatalogPage;
 use Capell\AIOrchestrator\Manifest\AiOrchestratorAdminPageContribution;
 use Capell\AIOrchestrator\Settings\AIOrchestratorSettings;
 use Capell\AIOrchestrator\Support\Ai\PrismProvider;
+use Capell\MediaAI\Support\HttpImageEditingProvider;
+use Capell\MediaAI\Support\HttpWebsiteMediaAcquisitionProvider;
 use Illuminate\Support\Facades\File;
 
 it('positions the package as headless ai orchestration infrastructure', function (): void {
@@ -45,7 +47,11 @@ it('positions the package as headless ai orchestration infrastructure', function
         ->and(data_get($manifest, 'settings'))->toBe([AIOrchestratorSettings::class])
         ->and(data_get($manifest, 'security.externalHttpClients.requiresTimeouts'))->toBeTrue()
         ->and(data_get($manifest, 'security.externalHttpClients.requiresSecretRedaction'))->toBeTrue()
-        ->and(data_get($manifest, 'security.externalHttpClients.clients'))->toBe([PrismProvider::class])
+        ->and(data_get($manifest, 'security.externalHttpClients.clients'))->toBe([
+            PrismProvider::class,
+            HttpImageEditingProvider::class,
+            HttpWebsiteMediaAcquisitionProvider::class,
+        ])
         ->and(data_get($manifest, 'contributes'))->toContain([
             'type' => 'admin-page',
             'label' => 'AI Orchestrator Capability Catalogue',
@@ -94,7 +100,7 @@ it('advertises and documents the managed provider contract v1 boundary', functio
     $manifest = ai_orchestrator_json_file_array($packagePath . '/capell.json');
     $contract = File::get($packagePath . '/docs/managed-provider-contract-v1.md');
 
-    expect(data_get($manifest, 'capabilities'))->toBe(['ai-orchestrator', 'ai-orchestrator-admin'])
+    expect(data_get($manifest, 'capabilities'))->toBe(['ai-orchestrator', 'ai-orchestrator-admin', 'media-ai', 'media-ai-admin', 'media-ai-console', 'media-ai-batch', 'media-ai-alt-caption-generation', 'media-ai-missing-alt-workflow', 'ai-spend-caps'])
         ->and($contract)->toContain(
             'ProviderCallAuthorizationData',
             'ProviderCallAllowanceData',

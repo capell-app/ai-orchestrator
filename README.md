@@ -6,11 +6,13 @@ Set up an AI service once and the AI Assistant button on the page editing screen
 
 AI Orchestrator is the shared setup behind that button. An administrator picks the AI service, adds your own key and lists the models allowed. They also set a brand voice with a tone, words to avoid and examples.
 
+You can set one monthly budget that covers every site and a daily limit for each person. Once either is used up, further AI requests stop, and one email a month warns you before that. An AI usage page shows where the money went. All figures are estimates.
+
 You need your own account with an AI service, or a self-hosted Ollama, and the site's background processing has to be running. By default, emails and phone numbers are swapped for placeholders before text is sent, but names and addresses are not. What comes back is a set of title and description options to choose from and a content draft to edit, in the language version the editor picked.
 
 - **Price and availability:** Check current availability and price on the [Capell Marketplace listing](https://capell.app/marketplace/extensions/ai-orchestrator).
 - **Licence:** Published under MIT in `composer.json`.
-- **Requires:** `PHP ^8.4`, `capell-app/admin ^1.0.78`, `capell-app/core ^1.0.87`, `lorisleiva/laravel-actions ^2.8`, `prism-php/prism ^0.100`, `spatie/laravel-data ^4.5`, `spatie/laravel-package-tools ^1.14.1`.
+- **Requires:** `PHP ^8.4`, `capell-app/admin ^1.0.78`, `capell-app/core ^1.0.87`, `filament/filament ^5.12.1`, `laravel/framework ^12.61.1|^13.12.0`, `lorisleiva/laravel-actions ^2.8`, `prism-php/prism ^0.100`, `ramsey/uuid ^4.7`, `spatie/laravel-data ^4.5`, `spatie/laravel-package-tools ^1.14.1`.
 - **Install:** `composer require capell-app/ai-orchestrator`.
 
 ## Quick Start
@@ -24,9 +26,9 @@ Packages implement AIOrchestratorModule and register typed capabilities, while R
 
 ## Configure
 
-- **Configuration files:** `config/capell-ai-orchestrator.php`.
+- **Configuration files:** `config/capell-ai-orchestrator.php`, `config/capell-ai-spend-caps.php`, `config/capell-media-ai.php`.
 - **Admin settings:** `Capell\AIOrchestrator\Settings\AIOrchestratorSettings`.
-- **Commands:** `php artisan capell:ai-orchestrator:prune-generation-payloads`.
+- **Commands:** `php artisan capell:ai-orchestrator:prune-generation-payloads`, `php artisan media-ai:doctor-batch`, `php artisan media-ai:restore-metadata`.
 
 ## Limits And Pitfalls
 
@@ -43,16 +45,16 @@ Packages implement AIOrchestratorModule and register typed capabilities, while R
 ## Install Impact
 
 - Required packages: `capell-app/admin`, `capell-app/core`.
-- Admin navigation: declares `admin-page: AiOrchestratorAdminPageContribution`; each Filament page or resource controls its own navigation visibility.
-- Admin/editor extensions: none declared.
-- Permissions: no package permission declarations or Shield gates detected; host access rules still apply.
+- Admin navigation: declares `admin-page: AiOrchestratorAdminPageContribution`, `admin-page: AiSpendCapsAdminPageContribution`; each Filament page or resource controls its own navigation visibility.
+- Admin/editor extensions: `configurator: MediaAIEditActionContribution`.
+- Permissions: `View:AiUsagePage`.
 - Public routes: none declared.
 - Database changes: package migrations are declared.
-- Config: `config/capell-ai-orchestrator.php`.
+- Config: `config/capell-ai-orchestrator.php`, `config/capell-ai-spend-caps.php`, `config/capell-media-ai.php`.
 - Settings: `Capell\AIOrchestrator\Settings\AIOrchestratorSettings`.
 - Queues or schedules: scheduled commands `capell:ai-orchestrator:prune-generation-payloads (daily; package registered)`; queue jobs `RunAiAssistantGenerationJob`.
 - Cache tags: none declared.
-- Commands: `capell:ai-orchestrator:prune-generation-payloads`.
+- Commands: `capell:ai-orchestrator:prune-generation-payloads`, `media-ai:doctor-batch`, `media-ai:restore-metadata`.
 
 ## Troubleshooting
 
@@ -79,13 +81,13 @@ Read [CHANGELOG.md](CHANGELOG.md) before upgrading.
 - [Package docs](docs/README.md)
 - [Overview](docs/overview.md)
 - [Worked extension examples](docs/extension-contracts.md)
-- Configuration files: [`config/capell-ai-orchestrator.php`](config/capell-ai-orchestrator.php).
+- Configuration files: [`config/capell-ai-orchestrator.php`](config/capell-ai-orchestrator.php), [`config/capell-ai-spend-caps.php`](config/capell-ai-spend-caps.php), [`config/capell-media-ai.php`](config/capell-media-ai.php).
 - [Troubleshooting](#troubleshooting)
 - [Developer reference](docs/reference.md)
 - [Marketplace assets](docs/assets/marketplace/)
 - [Capell content language plan](../../docs/CONTENT_LANGUAGE_PLAN.md)
 - [Capell documentation design system](../../docs/DESIGN_SYSTEM.md)
 - [Capell and package ERD notes](../../docs/erd/capell-and-package-erds.md)
-- Related packages: [AI Creator](../ai-creator/README.md), [Content Sections](../content-sections/README.md), [Media AI](../media-ai/README.md), [SEO Checks](../seo-suite/README.md), [Translation Manager](../translation-manager/README.md).
+- Related packages: [AI Creator](../ai-creator/README.md), [Media Library](../media-library/README.md), [SEO Checks](../seo-suite/README.md), [Translation Manager](../translation-manager/README.md).
 
 <!-- prettier-ignore-end -->

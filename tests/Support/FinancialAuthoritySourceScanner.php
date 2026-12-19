@@ -13,8 +13,14 @@ final class FinancialAuthoritySourceScanner
     private const array ALLOWED_MEMBERS = [
         'Data/Ai/ProviderCallAuthorizationData.php' => ['reservationReference' => 3, 'reservation_reference' => 3],
         'Data/Ai/TerminalSettlementResultData.php' => ['releasedAmount' => 4, 'released_amount' => 3],
-        'Providers/AIOrchestratorServiceProvider.php' => ['2026_06_08_000001_add_cost_fields_to_ai_generation_histories_table' => 1],
+        'Providers/AIOrchestratorServiceProvider.php' => [
+            '2026_06_08_000001_add_cost_fields_to_ai_generation_histories_table' => 1,
+            '2026_11_11_000002_index_ai_generation_histories_for_spend' => 1,
+        ],
     ];
+
+    /** The site's own spend limit only refuses requests, from estimates. It holds no money, so its names are allowed. */
+    private const string SPEND_LIMIT_NAMES = '/\w*spend[-_ ]?(?:caps?|limits?|monthly_budget|per_user_daily_limit|warning_percent|warning_email|hard_stop)\w*/i';
 
     /** @return list<string> */
     public static function violations(string $relativePath, string $source): array
@@ -25,7 +31,7 @@ final class FinancialAuthoritySourceScanner
             }
             $source = str_replace($member, '', $source);
         }
-        $normalized = self::normalize($source);
+        $normalized = self::normalize((string) preg_replace(self::SPEND_LIMIT_NAMES, '', $source));
 
         return array_values(array_filter(self::FORBIDDEN, static fn (string $symbol): bool => str_contains($normalized, $symbol)));
     }

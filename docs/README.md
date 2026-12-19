@@ -16,5 +16,5 @@ Start at the [package README](../README.md) when deciding whether to install thi
 | Related doc                                        | Why                                                   |
 | -------------------------------------------------- | ----------------------------------------------------- |
 | [Repository package docs](../../../docs/README.md) | Cross-package workflow index and install-order notes. |
-| [Media AI](../../media-ai/docs/overview.md)        | Neighboring package in the same Capell workflow.      |
+| [Media AI image editing](media-ai-admin-guide.md)  | Built in: the Doctor image button on a photo.         |
 | [SEO Checks](../../seo-suite/docs/overview.md)     | Neighboring package in the same Capell workflow.      |

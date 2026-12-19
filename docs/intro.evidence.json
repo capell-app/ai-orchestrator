@@ -73,5 +73,23 @@
         "evidence": [
             "src/Filament/Pages/AIOrchestratorCapabilityCatalogPage.php"
         ]
+    },
+    {
+        "claim": "One monthly budget covers every site, each person has a daily limit, and requests stop once either is used up",
+        "evidence": [
+            "src/SpendCaps/Support/SpendCapChecker.php",
+            "src/Filament/Settings/AIOrchestratorSettingsSchema.php"
+        ]
+    },
+    {
+        "claim": "One email a month warns before the budget is used up",
+        "evidence": ["src/SpendCaps/Actions/SendSpendWarningAction.php"]
+    },
+    {
+        "claim": "The AI usage page shows estimated spending by task, person and site",
+        "evidence": [
+            "src/SpendCaps/Filament/Pages/AiUsagePage.php",
+            "src/SpendCaps/Support/ModelPrices.php"
+        ]
     }
 ]

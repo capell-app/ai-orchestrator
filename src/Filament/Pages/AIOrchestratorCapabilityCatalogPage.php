@@ -6,18 +6,26 @@ namespace Capell\AIOrchestrator\Filament\Pages;
 
 use BackedEnum;
 use Capell\Admin\Enums\NavigationGroupEnum;
+use Capell\Admin\Filament\Pages\ExtensionsPage;
 use Capell\AIOrchestrator\Contracts\AIOrchestratorModule;
 use Capell\AIOrchestrator\Data\AIOrchestratorCapabilityData;
+use Capell\AIOrchestrator\Filament\Concerns\HasAITabs;
 use Capell\AIOrchestrator\Support\AIOrchestratorModuleRegistry;
+use Capell\AiSpendCaps\Filament\Pages\AiUsagePage;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
 use Override;
 
 final class AIOrchestratorCapabilityCatalogPage extends Page
 {
+    use HasAITabs;
+
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedSparkles;
 
     protected static ?string $slug = 'ai-orchestrator/capability-catalog';
+
+    /** Its own flag: the inherited one is shared, so another package hiding its page would hide this one too. */
+    protected static bool $shouldRegisterNavigation = true;
 
     protected static ?int $navigationSort = 60;
 
@@ -27,6 +35,20 @@ final class AIOrchestratorCapabilityCatalogPage extends Page
     public static function getNavigationLabel(): string
     {
         return (string) __('capell-ai-orchestrator::package.catalog_navigation_label');
+    }
+
+    /** @return list<string> */
+    #[Override]
+    public static function getNavigationItemActiveRoutePattern(): array
+    {
+        return [self::getRouteName(), AiUsagePage::getRouteName()];
+    }
+
+    /** Sits beside the AI settings, which open from Extensions, so the Settings menu stays within its item limit. */
+    #[Override]
+    public static function getNavigationParentItem(): ?string
+    {
+        return ExtensionsPage::canAccess() ? ExtensionsPage::getNavigationLabel() : null;
     }
 
     #[Override]

@@ -7,6 +7,7 @@ use Capell\AIOrchestrator\Settings\AIOrchestratorSettings;
 use Capell\AIOrchestrator\Support\Admin\AiAssistantPageResourceExtender;
 
 beforeEach(function (): void {
+    config()->set('prism.providers.openai', ['api_key' => 'test-key']);
     test()->registerAndMigrateSettings(
         [
             '2026_05_10_190871_01_create_ai-orchestrator_settings',
@@ -51,4 +52,10 @@ it('shows the action when at least one authoring capability is enabled', functio
     $action = app(AiAssistantPageResourceExtender::class)->actions()[0];
 
     expect($action->isVisible())->toBeTrue();
+});
+
+it('hides the action until a provider key is connected', function (): void {
+    config()->set('prism.providers.openai', ['api_key' => '']);
+
+    expect(app(AiAssistantPageResourceExtender::class)->actions()[0]->isVisible())->toBeFalse();
 });

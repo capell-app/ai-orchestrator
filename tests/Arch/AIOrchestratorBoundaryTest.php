@@ -38,6 +38,8 @@ it('producer public source exposes no financial authority APIs', function (): vo
     $files = (new Finder)
         ->files()
         ->in($packagePath . '/src')
+        // The spend limit adds up estimated costs to refuse requests; it never holds or moves money.
+        ->exclude('SpendCaps')
         ->name('*.php');
 
     foreach ($files as $file) {

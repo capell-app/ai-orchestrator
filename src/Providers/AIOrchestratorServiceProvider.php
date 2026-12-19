@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Capell\AIOrchestrator\Providers;
 
 use Capell\Admin\Contracts\Extenders\ResourceHeaderActionExtender;
+use Capell\Admin\Data\Extensions\ExtensionManagementSurfaceData;
+use Capell\Admin\Facades\CapellAdmin;
 use Capell\AIOrchestrator\Actions\ResolveAIOrchestratorRuntimeSettingsAction;
 use Capell\AIOrchestrator\Console\Commands\PruneAiGenerationPayloadsCommand;
 use Capell\AIOrchestrator\Data\AIOrchestratorRuntimeSettingsData;
@@ -14,6 +16,8 @@ use Capell\AIOrchestrator\Filament\Settings\AIOrchestratorSettingsSchema;
 use Capell\AIOrchestrator\Integrations\Authoring\AIAuthoringModule;
 use Capell\AIOrchestrator\Listeners\Ai\LogAiGeneration;
 use Capell\AIOrchestrator\Listeners\Ai\NotifyAiFailure;
+use Capell\AIOrchestrator\Providers\Concerns\RegistersMediaAI;
+use Capell\AIOrchestrator\Providers\Concerns\RegistersSpendCaps;
 use Capell\AIOrchestrator\Settings\AIOrchestratorSettings;
 use Capell\AIOrchestrator\Settings\AIOrchestratorSettingsRepository;
 use Capell\AIOrchestrator\Support\Admin\AiAssistantPageResourceExtender;
@@ -29,6 +33,8 @@ use Capell\AIOrchestrator\Support\Ai\PromptRepository;
 use Capell\AIOrchestrator\Support\AIOrchestratorModuleRegistry;
 use Capell\AIOrchestrator\Support\AIOrchestratorPolicyGuardrailRegistry;
 use Capell\Core\Support\Packages\AbstractPackageServiceProvider;
+use Capell\MediaAI\Console\Commands\QueueImageDoctorBatchCommand;
+use Capell\MediaAI\Console\Commands\RestoreImageDoctorMetadataCommand;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Contracts\Foundation\Application;
@@ -38,6 +44,8 @@ use Spatie\LaravelPackageTools\Package;
 final class AIOrchestratorServiceProvider extends AbstractPackageServiceProvider
 {
     use NormalizesAiValues;
+    use RegistersMediaAI;
+    use RegistersSpendCaps;
 
     public static string $name = 'capell-ai-orchestrator';
 
@@ -51,6 +59,7 @@ final class AIOrchestratorServiceProvider extends AbstractPackageServiceProvider
         return [
             '2026_05_10_190871_01_create_ai-orchestrator_settings',
             '2026_09_04_213000_01_encrypt_ai_orchestrator_api_key',
+            '2026_12_17_000001_01_move_spend_limits_into_ai_orchestrator_settings',
         ];
     }
 
@@ -59,10 +68,12 @@ final class AIOrchestratorServiceProvider extends AbstractPackageServiceProvider
     {
         $package
             ->name(self::$name)
-            ->hasConfigFile(self::$name)
+            ->hasConfigFile([self::$name, 'capell-media-ai', 'capell-ai-spend-caps'])
             ->hasTranslations()
             ->hasViews(self::$name)
             ->hasCommand(PruneAiGenerationPayloadsCommand::class)
+            ->hasCommand(QueueImageDoctorBatchCommand::class)
+            ->hasCommand(RestoreImageDoctorMetadataCommand::class)
             ->hasMigrations([
                 '2026_05_10_190870_02_create_ai_generation_histories_table',
                 '2026_06_08_000001_add_cost_fields_to_ai_generation_histories_table',
@@ -71,6 +82,7 @@ final class AIOrchestratorServiceProvider extends AbstractPackageServiceProvider
                 '2026_07_10_000003_encrypt_ai_generation_history_payloads',
                 '2026_07_10_000003_encrypt_ai_generation_requests_table',
                 '2026_07_20_000001_create_ai_managed_provider_calls_table',
+                '2026_11_11_000002_index_ai_generation_histories_for_spend',
             ]);
     }
 
@@ -82,6 +94,9 @@ final class AIOrchestratorServiceProvider extends AbstractPackageServiceProvider
         $this
             ->registerBindings()
             ->registerAiEngineBindings();
+
+        $this->registerMediaAIBindings();
+        $this->registerSpendCapBindings();
     }
 
     public function registerSettingsRepository(): void
@@ -96,6 +111,8 @@ final class AIOrchestratorServiceProvider extends AbstractPackageServiceProvider
     protected function bootInstalledRuntime(): void
     {
         $this->app->tag([AiAssistantPageResourceExtender::class], ResourceHeaderActionExtender::TAG);
+        $this->bootMediaAI();
+        $this->bootSpendCaps();
 
         $this
             ->registerServices()
@@ -171,6 +188,14 @@ final class AIOrchestratorServiceProvider extends AbstractPackageServiceProvider
     {
         $this->surface()->settingsSchema('ai-orchestrator', AIOrchestratorSettingsSchema::class);
         $this->surface()->settingsClass('ai-orchestrator', AIOrchestratorSettings::class);
+
+        // Without this the settings have no screen: Core's Settings page shows its own groups only.
+        CapellAdmin::registerExtensionManagementSurface(ExtensionManagementSurfaceData::settings(
+            packageName: self::$packageName,
+            label: 'capell-ai-orchestrator::package.settings_surface',
+            settingsGroup: AIOrchestratorSettings::group(),
+            icon: 'heroicon-o-sparkles',
+        ));
 
         return $this;
     }

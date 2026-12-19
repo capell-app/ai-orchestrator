@@ -13,6 +13,7 @@ use Capell\AIOrchestrator\Enums\AiAssistantFieldEnum;
 use Capell\AIOrchestrator\Enums\AiGenerationRequestStatus;
 use Capell\AIOrchestrator\Enums\AiProviderProblem;
 use Capell\AIOrchestrator\Settings\AIOrchestratorSettings;
+use Capell\AIOrchestrator\Support\Ai\AiConnection;
 use Capell\AIOrchestrator\Support\Ai\AiProviderConfiguration;
 use Capell\Core\Actions\Ai\RecordAiProvenanceAction;
 use Capell\Core\Actions\ContentLocks\FindConflictingContentLockAction;
@@ -82,7 +83,7 @@ final class AiAssistantPageResourceExtender implements ResourceHeaderActionExten
                 ->action(function (array $data, mixed $livewire): void {
                     $this->applySelections($livewire, $data);
                 })
-                ->visible(fn (): bool => $this->anyCapabilityEnabled())
+                ->visible(fn (): bool => AiConnection::connected() && $this->anyCapabilityEnabled())
                 ->disabled(fn (): bool => $this->providerProblems() !== [])
                 ->tooltip(fn (): ?string => $this->unavailableReason()),
         ];

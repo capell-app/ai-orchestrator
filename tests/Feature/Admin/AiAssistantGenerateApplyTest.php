@@ -279,7 +279,7 @@ it('records nothing when no assistant output reached the page', function (): voi
         ->and(HasUnreviewedAiContentAction::run($page))->toBeFalse();
 });
 
-// Catches: the assistant filling a page another editor has open and writing an unreviewed-AI record against it (CAP-4994).
+// Catches: the assistant filling a page another editor has open and writing an unreviewed-AI record against it.
 it('applies nothing and records no provenance when another editor holds the page lock', function (): void {
     $editor = User::factory()->create();
     $other = User::factory()->create();

@@ -5,9 +5,9 @@
         "default": {
             "source": {
                 "ref": "HEAD",
-                "commit": "a4469817484489e6c84be0f327d7f039ec925535",
+                "commit": "11f5f87c42bd1f7340fe3f6cb860ed3966b28d6b",
                 "providers": {
-                    "Providers/AIOrchestratorServiceProvider.php": "2d25f13f9383d5f7ac4ca86558f6450054f9df52e5ee1d48a95aa16ad12f9666",
+                    "Providers/AIOrchestratorServiceProvider.php": "de52186ea99d0944adbd874ceb31229c9805508fe3764818b3878023d435ff34",
                     "Providers/MigrationMetadataServiceProvider.php": "a0b4f780698e64c734add0ddcc74da295c398b78b5ed1061de9d3208b3d4de20"
                 },
                 "configure": null
@@ -16,6 +16,20 @@
                 "Capell\\AIOrchestrator\\Filament\\Pages\\AIOrchestratorCapabilityCatalogPage"
             ],
             "surfaces": {
+                "admin": [
+                    [
+                        "Capell\\Admin\\Data\\AdminSurfaceContributionData",
+                        {
+                            "class": "Capell\\AiSpendCaps\\Filament\\Pages\\AiUsagePage",
+                            "group": null,
+                            "key": "Capell\\AiSpendCaps\\Filament\\Pages\\AiUsagePage",
+                            "name": "default",
+                            "position": null,
+                            "tag": null,
+                            "type": "page"
+                        }
+                    ]
+                ],
                 "bindings": {
                     "Capell\\AIOrchestrator\\Data\\AIOrchestratorRuntimeSettingsData": {
                         "concrete": [
@@ -113,10 +127,60 @@
                             []
                         ],
                         "shared": true
+                    },
+                    "Capell\\AiSpendCaps\\Settings\\SpendCapSettings": {
+                        "concrete": [
+                            "<package>/src/Providers/Concerns/RegistersSpendCaps.php",
+                            "static Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider():Capell\\AiSpendCaps\\Settings\\SpendCapSettings source=af0f7472c23b374334ffd93fc5eb4036",
+                            []
+                        ],
+                        "shared": false
+                    },
+                    "Capell\\MediaAI\\Contracts\\ImageDoctor": {
+                        "concrete": [
+                            "<package>/src/Providers/Concerns/RegistersMediaAI.php",
+                            "Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider():Capell\\MediaAI\\Contracts\\ImageDoctor bound=Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider source=91a67294d2c6fc49dd28d9f8623d0dc1",
+                            []
+                        ],
+                        "shared": true
+                    },
+                    "Capell\\MediaAI\\Contracts\\ImageEditingProvider": {
+                        "concrete": [
+                            "<package>/src/Providers/Concerns/RegistersMediaAI.php",
+                            "Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider():Capell\\MediaAI\\Contracts\\ImageEditingProvider bound=Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider source=b97723405b4620e445c92cd00a13aece",
+                            []
+                        ],
+                        "shared": true
+                    },
+                    "Capell\\MediaAI\\Contracts\\WebsiteMediaAcquisitionProvider": {
+                        "concrete": [
+                            "<package>/src/Providers/Concerns/RegistersMediaAI.php",
+                            "Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider():Capell\\MediaAI\\Contracts\\WebsiteMediaAcquisitionProvider bound=Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider source=a1f1ab084f494e2c019243d13f703c55",
+                            []
+                        ],
+                        "shared": true
+                    },
+                    "Capell\\MediaAI\\Contracts\\WebsiteMediaAssetRepository": {
+                        "concrete": [
+                            "<package>/src/Providers/Concerns/RegistersMediaAI.php",
+                            "Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider():Capell\\MediaAI\\Contracts\\WebsiteMediaAssetRepository bound=Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider source=cdb7f3e36aebb10b038f671348f2f1ee",
+                            []
+                        ],
+                        "shared": true
+                    },
+                    "Capell\\MediaAI\\Contracts\\WebsiteMediaProviderAttestationVerifier": {
+                        "concrete": [
+                            "<package>/src/Providers/Concerns/RegistersMediaAI.php",
+                            "Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider():Capell\\MediaAI\\Contracts\\WebsiteMediaProviderAttestationVerifier bound=Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider source=a914c1898d1e1d31dc65ae5894a0f22d",
+                            []
+                        ],
+                        "shared": true
                     }
                 },
                 "commands": {
-                    "capell:ai-orchestrator:prune-generation-payloads": "Capell\\AIOrchestrator\\Console\\Commands\\PruneAiGenerationPayloadsCommand"
+                    "capell:ai-orchestrator:prune-generation-payloads": "Capell\\AIOrchestrator\\Console\\Commands\\PruneAiGenerationPayloadsCommand",
+                    "media-ai:doctor-batch": "Capell\\MediaAI\\Console\\Commands\\QueueImageDoctorBatchCommand",
+                    "media-ai:restore-metadata": "Capell\\MediaAI\\Console\\Commands\\RestoreImageDoctorMetadataCommand"
                 },
                 "config-defaults": {
                     "capell-ai-orchestrator.php": {
@@ -180,6 +244,71 @@
                         "rate_limiting.global_requests_per_minute": 600,
                         "rate_limiting.requests_per_minute": 60,
                         "retention.generation_payload_days": 30
+                    },
+                    "capell-ai-spend-caps.php": {
+                        "currency": "USD",
+                        "prices.claude-3-5-haiku.input": 0.8,
+                        "prices.claude-3-5-haiku.output": 4,
+                        "prices.claude-3-5-sonnet.input": 3,
+                        "prices.claude-3-5-sonnet.output": 15,
+                        "prices.claude-sonnet.input": 3,
+                        "prices.claude-sonnet.output": 15,
+                        "prices.default.input": 5,
+                        "prices.default.output": 15,
+                        "prices.gemini-1.5-flash.input": 0.075,
+                        "prices.gemini-1.5-flash.output": 0.3,
+                        "prices.gemini-1.5-pro.input": 1.25,
+                        "prices.gemini-1.5-pro.output": 5,
+                        "prices.gpt-4o-mini.input": 0.15,
+                        "prices.gpt-4o-mini.output": 0.6,
+                        "prices.gpt-4o.input": 2.5,
+                        "prices.gpt-4o.output": 10,
+                        "prices.ollama.input": 0,
+                        "prices.ollama.output": 0
+                    },
+                    "capell-media-ai.php": {
+                        "enabled": true,
+                        "image_doctor.ai_orchestrator.capability": "doctor-image",
+                        "image_doctor.ai_orchestrator.module": "media-ai",
+                        "image_doctor.batch.daily_quota_per_actor": 500,
+                        "image_doctor.batch.daily_quota_per_site": 2000,
+                        "image_doctor.batch.limit": 50,
+                        "image_doctor.batch.max_limit": 100,
+                        "image_doctor.driver": "null",
+                        "image_doctor.max_alt_length": 500,
+                        "image_doctor.max_caption_length": 2000,
+                        "image_doctor.max_output_bytes": 10485760,
+                        "image_doctor.metadata_history_limit": 20,
+                        "image_doctor.model": null,
+                        "image_doctor.provider.allowed_hosts": "",
+                        "image_doctor.provider.api_key": "<secret>",
+                        "image_doctor.provider.connect_timeout_seconds": 5,
+                        "image_doctor.provider.driver": "none",
+                        "image_doctor.provider.endpoint": null,
+                        "image_doctor.provider.max_request_bytes": 10485760,
+                        "image_doctor.provider.max_response_bytes": 20971520,
+                        "image_doctor.provider.timeout_seconds": 60,
+                        "image_doctor.rate_limit.decay_seconds": 3600,
+                        "image_doctor.rate_limit.max_attempts": 10,
+                        "website_generator.provider.approved_licences": [],
+                        "website_generator.provider.connect_timeout_seconds": 5,
+                        "website_generator.provider.driver": "unavailable",
+                        "website_generator.provider.endpoint": null,
+                        "website_generator.provider.licensing_policy_digest": null,
+                        "website_generator.provider.licensing_policy_identity": null,
+                        "website_generator.provider.max_response_bytes": 40000000,
+                        "website_generator.provider.model_identity": null,
+                        "website_generator.provider.provider_identity": null,
+                        "website_generator.provider.receipt_keys": [],
+                        "website_generator.provider.release_reference": null,
+                        "website_generator.provider.release_version": null,
+                        "website_generator.provider.request_key_identity": null,
+                        "website_generator.provider.request_secret": "<secret>",
+                        "website_generator.provider.timeout_seconds": 120,
+                        "website_generator.repository.active_signing_key_identity": "<secret>",
+                        "website_generator.repository.disk": null,
+                        "website_generator.repository.prefix": "media-ai/website-generator",
+                        "website_generator.repository.signing_keys": "<secret>"
                     }
                 },
                 "config-keys": [
@@ -263,7 +392,88 @@
                     "capell-ai-orchestrator.rate_limiting.global_requests_per_minute",
                     "capell-ai-orchestrator.rate_limiting.requests_per_minute",
                     "capell-ai-orchestrator.retention",
-                    "capell-ai-orchestrator.retention.generation_payload_days"
+                    "capell-ai-orchestrator.retention.generation_payload_days",
+                    "capell-ai-spend-caps",
+                    "capell-ai-spend-caps.currency",
+                    "capell-ai-spend-caps.prices",
+                    "capell-ai-spend-caps.prices.claude-3-5-haiku",
+                    "capell-ai-spend-caps.prices.claude-3-5-haiku.input",
+                    "capell-ai-spend-caps.prices.claude-3-5-haiku.output",
+                    "capell-ai-spend-caps.prices.claude-3-5-sonnet",
+                    "capell-ai-spend-caps.prices.claude-3-5-sonnet.input",
+                    "capell-ai-spend-caps.prices.claude-3-5-sonnet.output",
+                    "capell-ai-spend-caps.prices.claude-sonnet",
+                    "capell-ai-spend-caps.prices.claude-sonnet.input",
+                    "capell-ai-spend-caps.prices.claude-sonnet.output",
+                    "capell-ai-spend-caps.prices.default",
+                    "capell-ai-spend-caps.prices.default.input",
+                    "capell-ai-spend-caps.prices.default.output",
+                    "capell-ai-spend-caps.prices.gemini-1.5-flash",
+                    "capell-ai-spend-caps.prices.gemini-1.5-flash.input",
+                    "capell-ai-spend-caps.prices.gemini-1.5-flash.output",
+                    "capell-ai-spend-caps.prices.gemini-1.5-pro",
+                    "capell-ai-spend-caps.prices.gemini-1.5-pro.input",
+                    "capell-ai-spend-caps.prices.gemini-1.5-pro.output",
+                    "capell-ai-spend-caps.prices.gpt-4o",
+                    "capell-ai-spend-caps.prices.gpt-4o-mini",
+                    "capell-ai-spend-caps.prices.gpt-4o-mini.input",
+                    "capell-ai-spend-caps.prices.gpt-4o-mini.output",
+                    "capell-ai-spend-caps.prices.gpt-4o.input",
+                    "capell-ai-spend-caps.prices.gpt-4o.output",
+                    "capell-ai-spend-caps.prices.ollama",
+                    "capell-ai-spend-caps.prices.ollama.input",
+                    "capell-ai-spend-caps.prices.ollama.output",
+                    "capell-media-ai",
+                    "capell-media-ai.enabled",
+                    "capell-media-ai.image_doctor",
+                    "capell-media-ai.image_doctor.ai_orchestrator",
+                    "capell-media-ai.image_doctor.ai_orchestrator.capability",
+                    "capell-media-ai.image_doctor.ai_orchestrator.module",
+                    "capell-media-ai.image_doctor.batch",
+                    "capell-media-ai.image_doctor.batch.daily_quota_per_actor",
+                    "capell-media-ai.image_doctor.batch.daily_quota_per_site",
+                    "capell-media-ai.image_doctor.batch.limit",
+                    "capell-media-ai.image_doctor.batch.max_limit",
+                    "capell-media-ai.image_doctor.driver",
+                    "capell-media-ai.image_doctor.max_alt_length",
+                    "capell-media-ai.image_doctor.max_caption_length",
+                    "capell-media-ai.image_doctor.max_output_bytes",
+                    "capell-media-ai.image_doctor.metadata_history_limit",
+                    "capell-media-ai.image_doctor.model",
+                    "capell-media-ai.image_doctor.provider",
+                    "capell-media-ai.image_doctor.provider.allowed_hosts",
+                    "capell-media-ai.image_doctor.provider.api_key",
+                    "capell-media-ai.image_doctor.provider.connect_timeout_seconds",
+                    "capell-media-ai.image_doctor.provider.driver",
+                    "capell-media-ai.image_doctor.provider.endpoint",
+                    "capell-media-ai.image_doctor.provider.max_request_bytes",
+                    "capell-media-ai.image_doctor.provider.max_response_bytes",
+                    "capell-media-ai.image_doctor.provider.timeout_seconds",
+                    "capell-media-ai.image_doctor.rate_limit",
+                    "capell-media-ai.image_doctor.rate_limit.decay_seconds",
+                    "capell-media-ai.image_doctor.rate_limit.max_attempts",
+                    "capell-media-ai.website_generator",
+                    "capell-media-ai.website_generator.provider",
+                    "capell-media-ai.website_generator.provider.approved_licences",
+                    "capell-media-ai.website_generator.provider.connect_timeout_seconds",
+                    "capell-media-ai.website_generator.provider.driver",
+                    "capell-media-ai.website_generator.provider.endpoint",
+                    "capell-media-ai.website_generator.provider.licensing_policy_digest",
+                    "capell-media-ai.website_generator.provider.licensing_policy_identity",
+                    "capell-media-ai.website_generator.provider.max_response_bytes",
+                    "capell-media-ai.website_generator.provider.model_identity",
+                    "capell-media-ai.website_generator.provider.provider_identity",
+                    "capell-media-ai.website_generator.provider.receipt_keys",
+                    "capell-media-ai.website_generator.provider.release_reference",
+                    "capell-media-ai.website_generator.provider.release_version",
+                    "capell-media-ai.website_generator.provider.request_key_identity",
+                    "capell-media-ai.website_generator.provider.request_secret",
+                    "capell-media-ai.website_generator.provider.timeout_seconds",
+                    "capell-media-ai.website_generator.repository",
+                    "capell-media-ai.website_generator.repository.active_signing_key_identity",
+                    "capell-media-ai.website_generator.repository.disk",
+                    "capell-media-ai.website_generator.repository.prefix",
+                    "capell-media-ai.website_generator.repository.signing_keys"
                 ],
                 "config-values": {
                     "app.providers": [
@@ -274,6 +484,13 @@
                     "settings.repositories.ai-orchestrator.model": null,
                     "settings.repositories.ai-orchestrator.table": null,
                     "settings.repositories.ai-orchestrator.type": "Capell\\AIOrchestrator\\Settings\\AIOrchestratorSettingsRepository"
+                },
+                "gates": {
+                    "capell-media-ai.doctor-image": [
+                        "<package>/src/Providers/Concerns/RegistersMediaAI.php",
+                        "static Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider(mixed $user, mixed $run):bool source=15c3e086c1f2252e83ada87514f7c2fa",
+                        []
+                    ]
                 },
                 "listeners": {
                     "Capell\\AIOrchestrator\\Events\\Ai\\AiGenerationCompleted": [
@@ -287,9 +504,55 @@
                     [
                         "ai-orchestrator.package-health",
                         "Capell\\AIOrchestrator\\Health\\AiOrchestratorHealthCheck"
+                    ],
+                    [
+                        "media-ai.provider-adapter",
+                        "Capell\\MediaAI\\Health\\MediaAIHealthCheck"
+                    ],
+                    [
+                        "media-ai.edit-action",
+                        "Capell\\MediaAI\\Health\\MediaAIHealthCheck"
+                    ],
+                    [
+                        "media-ai.structured-request",
+                        "Capell\\MediaAI\\Health\\MediaAIHealthCheck"
+                    ],
+                    [
+                        "ai-spend-caps.package-health",
+                        "Capell\\AiSpendCaps\\Health\\AiSpendCapsHealthCheck"
+                    ]
+                ],
+                "receipt-emissions": [
+                    [
+                        "admin-page",
+                        "Capell\\AiSpendCaps\\Filament\\Pages\\AiUsagePage",
+                        "Capell\\AiSpendCaps\\Filament\\Pages\\AiUsagePage",
+                        "Capell\\Admin\\Support\\CapellAdminManager",
+                        "admin",
+                        "context"
+                    ],
+                    [
+                        "admin-page",
+                        "extension-management-surface:capell-app/ai-orchestrator:settings:ai-orchestrator",
+                        "Capell\\Admin\\Data\\Extensions\\ExtensionManagementSurfaceData",
+                        "Capell\\Admin\\Support\\CapellAdminManager",
+                        "admin",
+                        "context"
                     ]
                 ],
                 "receipts": {
+                    "admin-page": [
+                        [
+                            "admin-page",
+                            "Capell\\AiSpendCaps\\Filament\\Pages\\AiUsagePage",
+                            "Capell\\AiSpendCaps\\Filament\\Pages\\AiUsagePage"
+                        ],
+                        [
+                            "admin-page",
+                            "extension-management-surface:capell-app/ai-orchestrator:settings:ai-orchestrator",
+                            "Capell\\Admin\\Data\\Extensions\\ExtensionManagementSurfaceData"
+                        ]
+                    ],
                     "setting": [
                         [
                             "setting",
@@ -313,6 +576,54 @@
                             "layout-builder": [
                                 "Capell\\LayoutBuilder\\Bridges\\AiOrchestrator\\LayoutBuilderAIOrchestratorModule",
                                 []
+                            ]
+                        }
+                    },
+                    "Capell\\AIOrchestrator\\Support\\AIOrchestratorPolicyGuardrailRegistry": {
+                        "guardrails": {
+                            "spend-caps": [
+                                "Capell\\AiSpendCaps\\Guardrails\\SpendCapPolicyGuardrail",
+                                []
+                            ]
+                        },
+                        "providerCallGuards": {
+                            "spend-caps": [
+                                "Capell\\AiSpendCaps\\Guardrails\\SpendCapProviderCallGuard",
+                                []
+                            ]
+                        }
+                    },
+                    "Capell\\Admin\\Support\\AdminSurfaceContributionRegistry": {
+                        "contributions": {
+                            "page": {
+                                "Capell\\AiSpendCaps\\Filament\\Pages\\AiUsagePage": [
+                                    "Capell\\Admin\\Data\\AdminSurfaceContributionData",
+                                    {
+                                        "class": "Capell\\AiSpendCaps\\Filament\\Pages\\AiUsagePage",
+                                        "group": null,
+                                        "key": "Capell\\AiSpendCaps\\Filament\\Pages\\AiUsagePage",
+                                        "name": "default",
+                                        "position": null,
+                                        "tag": null,
+                                        "type": "page"
+                                    }
+                                ]
+                            }
+                        }
+                    },
+                    "Capell\\Admin\\Support\\Extensions\\ExtensionManagementSurfaceRegistry": {
+                        "surfaces": {
+                            "capell-app/ai-orchestrator": [
+                                [
+                                    "Capell\\Admin\\Data\\Extensions\\ExtensionManagementSurfaceData",
+                                    {
+                                        "icon": "heroicon-o-sparkles",
+                                        "label": "capell-ai-orchestrator::package.settings_surface",
+                                        "packageName": "capell-app/ai-orchestrator",
+                                        "settingsGroup": "ai-orchestrator",
+                                        "type": "settings"
+                                    }
+                                ]
                             ]
                         }
                     },
@@ -351,11 +662,17 @@
                     ]
                 ],
                 "tagged-consumers": {
+                    "capell-admin:media-edit-actions": [
+                        "Capell\\MediaAI\\Filament\\MediaAIEditActionExtender"
+                    ],
                     "capell-admin:resource-header-actions": [
                         "Capell\\AIOrchestrator\\Support\\Admin\\AiAssistantPageResourceExtender"
                     ]
                 },
                 "tags": {
+                    "capell-admin:media-edit-actions": [
+                        "Capell\\MediaAI\\Filament\\MediaAIEditActionExtender"
+                    ],
                     "capell-admin:resource-header-actions": [
                         "Capell\\AIOrchestrator\\Support\\Admin\\AiAssistantPageResourceExtender"
                     ]
@@ -462,10 +779,60 @@
                             []
                         ],
                         "shared": true
+                    },
+                    "Capell\\AiSpendCaps\\Settings\\SpendCapSettings": {
+                        "concrete": [
+                            "<package>/src/Providers/Concerns/RegistersSpendCaps.php",
+                            "static Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider():Capell\\AiSpendCaps\\Settings\\SpendCapSettings source=af0f7472c23b374334ffd93fc5eb4036",
+                            []
+                        ],
+                        "shared": false
+                    },
+                    "Capell\\MediaAI\\Contracts\\ImageDoctor": {
+                        "concrete": [
+                            "<package>/src/Providers/Concerns/RegistersMediaAI.php",
+                            "Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider():Capell\\MediaAI\\Contracts\\ImageDoctor bound=Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider source=91a67294d2c6fc49dd28d9f8623d0dc1",
+                            []
+                        ],
+                        "shared": true
+                    },
+                    "Capell\\MediaAI\\Contracts\\ImageEditingProvider": {
+                        "concrete": [
+                            "<package>/src/Providers/Concerns/RegistersMediaAI.php",
+                            "Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider():Capell\\MediaAI\\Contracts\\ImageEditingProvider bound=Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider source=b97723405b4620e445c92cd00a13aece",
+                            []
+                        ],
+                        "shared": true
+                    },
+                    "Capell\\MediaAI\\Contracts\\WebsiteMediaAcquisitionProvider": {
+                        "concrete": [
+                            "<package>/src/Providers/Concerns/RegistersMediaAI.php",
+                            "Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider():Capell\\MediaAI\\Contracts\\WebsiteMediaAcquisitionProvider bound=Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider source=a1f1ab084f494e2c019243d13f703c55",
+                            []
+                        ],
+                        "shared": true
+                    },
+                    "Capell\\MediaAI\\Contracts\\WebsiteMediaAssetRepository": {
+                        "concrete": [
+                            "<package>/src/Providers/Concerns/RegistersMediaAI.php",
+                            "Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider():Capell\\MediaAI\\Contracts\\WebsiteMediaAssetRepository bound=Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider source=cdb7f3e36aebb10b038f671348f2f1ee",
+                            []
+                        ],
+                        "shared": true
+                    },
+                    "Capell\\MediaAI\\Contracts\\WebsiteMediaProviderAttestationVerifier": {
+                        "concrete": [
+                            "<package>/src/Providers/Concerns/RegistersMediaAI.php",
+                            "Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider():Capell\\MediaAI\\Contracts\\WebsiteMediaProviderAttestationVerifier bound=Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider source=a914c1898d1e1d31dc65ae5894a0f22d",
+                            []
+                        ],
+                        "shared": true
                     }
                 },
                 "commands": {
-                    "capell:ai-orchestrator:prune-generation-payloads": "Capell\\AIOrchestrator\\Console\\Commands\\PruneAiGenerationPayloadsCommand"
+                    "capell:ai-orchestrator:prune-generation-payloads": "Capell\\AIOrchestrator\\Console\\Commands\\PruneAiGenerationPayloadsCommand",
+                    "media-ai:doctor-batch": "Capell\\MediaAI\\Console\\Commands\\QueueImageDoctorBatchCommand",
+                    "media-ai:restore-metadata": "Capell\\MediaAI\\Console\\Commands\\RestoreImageDoctorMetadataCommand"
                 },
                 "config-defaults": {
                     "capell-ai-orchestrator.php": {
@@ -529,6 +896,71 @@
                         "rate_limiting.global_requests_per_minute": 600,
                         "rate_limiting.requests_per_minute": 60,
                         "retention.generation_payload_days": 30
+                    },
+                    "capell-ai-spend-caps.php": {
+                        "currency": "USD",
+                        "prices.claude-3-5-haiku.input": 0.8,
+                        "prices.claude-3-5-haiku.output": 4,
+                        "prices.claude-3-5-sonnet.input": 3,
+                        "prices.claude-3-5-sonnet.output": 15,
+                        "prices.claude-sonnet.input": 3,
+                        "prices.claude-sonnet.output": 15,
+                        "prices.default.input": 5,
+                        "prices.default.output": 15,
+                        "prices.gemini-1.5-flash.input": 0.075,
+                        "prices.gemini-1.5-flash.output": 0.3,
+                        "prices.gemini-1.5-pro.input": 1.25,
+                        "prices.gemini-1.5-pro.output": 5,
+                        "prices.gpt-4o-mini.input": 0.15,
+                        "prices.gpt-4o-mini.output": 0.6,
+                        "prices.gpt-4o.input": 2.5,
+                        "prices.gpt-4o.output": 10,
+                        "prices.ollama.input": 0,
+                        "prices.ollama.output": 0
+                    },
+                    "capell-media-ai.php": {
+                        "enabled": true,
+                        "image_doctor.ai_orchestrator.capability": "doctor-image",
+                        "image_doctor.ai_orchestrator.module": "media-ai",
+                        "image_doctor.batch.daily_quota_per_actor": 500,
+                        "image_doctor.batch.daily_quota_per_site": 2000,
+                        "image_doctor.batch.limit": 50,
+                        "image_doctor.batch.max_limit": 100,
+                        "image_doctor.driver": "null",
+                        "image_doctor.max_alt_length": 500,
+                        "image_doctor.max_caption_length": 2000,
+                        "image_doctor.max_output_bytes": 10485760,
+                        "image_doctor.metadata_history_limit": 20,
+                        "image_doctor.model": null,
+                        "image_doctor.provider.allowed_hosts": "",
+                        "image_doctor.provider.api_key": "<secret>",
+                        "image_doctor.provider.connect_timeout_seconds": 5,
+                        "image_doctor.provider.driver": "none",
+                        "image_doctor.provider.endpoint": null,
+                        "image_doctor.provider.max_request_bytes": 10485760,
+                        "image_doctor.provider.max_response_bytes": 20971520,
+                        "image_doctor.provider.timeout_seconds": 60,
+                        "image_doctor.rate_limit.decay_seconds": 3600,
+                        "image_doctor.rate_limit.max_attempts": 10,
+                        "website_generator.provider.approved_licences": [],
+                        "website_generator.provider.connect_timeout_seconds": 5,
+                        "website_generator.provider.driver": "unavailable",
+                        "website_generator.provider.endpoint": null,
+                        "website_generator.provider.licensing_policy_digest": null,
+                        "website_generator.provider.licensing_policy_identity": null,
+                        "website_generator.provider.max_response_bytes": 40000000,
+                        "website_generator.provider.model_identity": null,
+                        "website_generator.provider.provider_identity": null,
+                        "website_generator.provider.receipt_keys": [],
+                        "website_generator.provider.release_reference": null,
+                        "website_generator.provider.release_version": null,
+                        "website_generator.provider.request_key_identity": null,
+                        "website_generator.provider.request_secret": "<secret>",
+                        "website_generator.provider.timeout_seconds": 120,
+                        "website_generator.repository.active_signing_key_identity": "<secret>",
+                        "website_generator.repository.disk": null,
+                        "website_generator.repository.prefix": "media-ai/website-generator",
+                        "website_generator.repository.signing_keys": "<secret>"
                     }
                 },
                 "config-keys": [
@@ -612,7 +1044,88 @@
                     "capell-ai-orchestrator.rate_limiting.global_requests_per_minute",
                     "capell-ai-orchestrator.rate_limiting.requests_per_minute",
                     "capell-ai-orchestrator.retention",
-                    "capell-ai-orchestrator.retention.generation_payload_days"
+                    "capell-ai-orchestrator.retention.generation_payload_days",
+                    "capell-ai-spend-caps",
+                    "capell-ai-spend-caps.currency",
+                    "capell-ai-spend-caps.prices",
+                    "capell-ai-spend-caps.prices.claude-3-5-haiku",
+                    "capell-ai-spend-caps.prices.claude-3-5-haiku.input",
+                    "capell-ai-spend-caps.prices.claude-3-5-haiku.output",
+                    "capell-ai-spend-caps.prices.claude-3-5-sonnet",
+                    "capell-ai-spend-caps.prices.claude-3-5-sonnet.input",
+                    "capell-ai-spend-caps.prices.claude-3-5-sonnet.output",
+                    "capell-ai-spend-caps.prices.claude-sonnet",
+                    "capell-ai-spend-caps.prices.claude-sonnet.input",
+                    "capell-ai-spend-caps.prices.claude-sonnet.output",
+                    "capell-ai-spend-caps.prices.default",
+                    "capell-ai-spend-caps.prices.default.input",
+                    "capell-ai-spend-caps.prices.default.output",
+                    "capell-ai-spend-caps.prices.gemini-1.5-flash",
+                    "capell-ai-spend-caps.prices.gemini-1.5-flash.input",
+                    "capell-ai-spend-caps.prices.gemini-1.5-flash.output",
+                    "capell-ai-spend-caps.prices.gemini-1.5-pro",
+                    "capell-ai-spend-caps.prices.gemini-1.5-pro.input",
+                    "capell-ai-spend-caps.prices.gemini-1.5-pro.output",
+                    "capell-ai-spend-caps.prices.gpt-4o",
+                    "capell-ai-spend-caps.prices.gpt-4o-mini",
+                    "capell-ai-spend-caps.prices.gpt-4o-mini.input",
+                    "capell-ai-spend-caps.prices.gpt-4o-mini.output",
+                    "capell-ai-spend-caps.prices.gpt-4o.input",
+                    "capell-ai-spend-caps.prices.gpt-4o.output",
+                    "capell-ai-spend-caps.prices.ollama",
+                    "capell-ai-spend-caps.prices.ollama.input",
+                    "capell-ai-spend-caps.prices.ollama.output",
+                    "capell-media-ai",
+                    "capell-media-ai.enabled",
+                    "capell-media-ai.image_doctor",
+                    "capell-media-ai.image_doctor.ai_orchestrator",
+                    "capell-media-ai.image_doctor.ai_orchestrator.capability",
+                    "capell-media-ai.image_doctor.ai_orchestrator.module",
+                    "capell-media-ai.image_doctor.batch",
+                    "capell-media-ai.image_doctor.batch.daily_quota_per_actor",
+                    "capell-media-ai.image_doctor.batch.daily_quota_per_site",
+                    "capell-media-ai.image_doctor.batch.limit",
+                    "capell-media-ai.image_doctor.batch.max_limit",
+                    "capell-media-ai.image_doctor.driver",
+                    "capell-media-ai.image_doctor.max_alt_length",
+                    "capell-media-ai.image_doctor.max_caption_length",
+                    "capell-media-ai.image_doctor.max_output_bytes",
+                    "capell-media-ai.image_doctor.metadata_history_limit",
+                    "capell-media-ai.image_doctor.model",
+                    "capell-media-ai.image_doctor.provider",
+                    "capell-media-ai.image_doctor.provider.allowed_hosts",
+                    "capell-media-ai.image_doctor.provider.api_key",
+                    "capell-media-ai.image_doctor.provider.connect_timeout_seconds",
+                    "capell-media-ai.image_doctor.provider.driver",
+                    "capell-media-ai.image_doctor.provider.endpoint",
+                    "capell-media-ai.image_doctor.provider.max_request_bytes",
+                    "capell-media-ai.image_doctor.provider.max_response_bytes",
+                    "capell-media-ai.image_doctor.provider.timeout_seconds",
+                    "capell-media-ai.image_doctor.rate_limit",
+                    "capell-media-ai.image_doctor.rate_limit.decay_seconds",
+                    "capell-media-ai.image_doctor.rate_limit.max_attempts",
+                    "capell-media-ai.website_generator",
+                    "capell-media-ai.website_generator.provider",
+                    "capell-media-ai.website_generator.provider.approved_licences",
+                    "capell-media-ai.website_generator.provider.connect_timeout_seconds",
+                    "capell-media-ai.website_generator.provider.driver",
+                    "capell-media-ai.website_generator.provider.endpoint",
+                    "capell-media-ai.website_generator.provider.licensing_policy_digest",
+                    "capell-media-ai.website_generator.provider.licensing_policy_identity",
+                    "capell-media-ai.website_generator.provider.max_response_bytes",
+                    "capell-media-ai.website_generator.provider.model_identity",
+                    "capell-media-ai.website_generator.provider.provider_identity",
+                    "capell-media-ai.website_generator.provider.receipt_keys",
+                    "capell-media-ai.website_generator.provider.release_reference",
+                    "capell-media-ai.website_generator.provider.release_version",
+                    "capell-media-ai.website_generator.provider.request_key_identity",
+                    "capell-media-ai.website_generator.provider.request_secret",
+                    "capell-media-ai.website_generator.provider.timeout_seconds",
+                    "capell-media-ai.website_generator.repository",
+                    "capell-media-ai.website_generator.repository.active_signing_key_identity",
+                    "capell-media-ai.website_generator.repository.disk",
+                    "capell-media-ai.website_generator.repository.prefix",
+                    "capell-media-ai.website_generator.repository.signing_keys"
                 ],
                 "config-values": {
                     "app.providers": [
@@ -647,6 +1160,16 @@
                             ]
                         }
                     }
+                },
+                "tagged-consumers": {
+                    "capell-admin:media-edit-actions": [
+                        "Capell\\MediaAI\\Filament\\MediaAIEditActionExtender"
+                    ]
+                },
+                "tags": {
+                    "capell-admin:media-edit-actions": [
+                        "Capell\\MediaAI\\Filament\\MediaAIEditActionExtender"
+                    ]
                 },
                 "views": {
                     "capell-ai-orchestrator": ["<package>/resources/views"]

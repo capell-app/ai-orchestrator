@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Capell\AIOrchestrator\Providers\AIOrchestratorServiceProvider;
+use Capell\AIOrchestrator\Settings\AIOrchestratorSettings;
 use Capell\AIOrchestrator\Settings\AIOrchestratorSettingsRepository;
 use Illuminate\Config\Repository;
 use Spatie\LaravelSettings\LaravelSettingsServiceProvider;
@@ -25,6 +26,27 @@ it('does not write settings config while providers are still registering', funct
     (new AIOrchestratorServiceProvider(app()))->registeringPackage();
 
     expect(config()->has('settings'))->toBeFalse();
+});
+
+// Catches: Core listing this settings class in a boot where the provider never registered the repository, which made
+// every Core settings migration fail with "unknown settings repository".
+it('falls back to the default repository until the provider has registered its own', function (): void {
+    $repositories = (array) config('settings.repositories');
+    unset($repositories['ai-orchestrator']);
+    config()->set('settings.repositories', $repositories);
+
+    expect(AIOrchestratorSettings::repository())->toBeNull();
+
+    (new AIOrchestratorServiceProvider(app()))->registerSettingsRepository();
+
+    expect(AIOrchestratorSettings::repository())->toBe('ai-orchestrator');
+});
+
+// Catches: a normal boot quietly binding the settings to the plain database repository, which would lose the tolerant read
+// of an API key stored before encryption was enabled.
+it('reads the settings through its own repository on a booted application', function (): void {
+    expect(AIOrchestratorSettings::repository())->toBe('ai-orchestrator')
+        ->and(app(AIOrchestratorSettings::class)->getRepository())->toBeInstanceOf(AIOrchestratorSettingsRepository::class);
 });
 
 it('adds its repository without replacing the database repository', function (): void {
