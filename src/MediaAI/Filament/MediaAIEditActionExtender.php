@@ -67,11 +67,8 @@ final class MediaAIEditActionExtender implements MediaEditActionExtender
                         ->required(),
                 ])
                 ->authorize(fn (Media $record): bool => Gate::allows('update', $record))
-                ->visible(fn (Media $record): bool => $record->isImage() && ResolveMediaAIEnabledAction::run())
-                // Shown but unavailable until an image service is connected, so an editor
-                // who expected it learns why instead of finding nothing.
-                ->disabled(fn (): bool => $this->unavailableReason() !== null)
-                ->tooltip(fn (): ?string => $this->unavailableReason())
+                // AI stays out of sight until an image service is connected: no disabled button, no explanation.
+                ->visible(fn (Media $record): bool => $record->isImage() && ResolveMediaAIEnabledAction::run() && $this->connected())
                 ->action(function (Media $record, array $data): void {
                     Gate::authorize('update', $record);
 
@@ -175,14 +172,13 @@ final class MediaAIEditActionExtender implements MediaEditActionExtender
         return is_string($model) && $model !== '' ? $model : null;
     }
 
-    private function unavailableReason(): ?string
+    private function connected(): bool
     {
-        $doctor = resolve(ImageDoctor::class);
+        return ! $this->doctor() instanceof NullImageDoctor;
+    }
 
-        if (! $doctor instanceof NullImageDoctor) {
-            return null;
-        }
-
-        return (string) __('capell-ai-orchestrator::media-ai.doctor_image_unavailable');
+    private function doctor(): ImageDoctor
+    {
+        return resolve(ImageDoctor::class);
     }
 }

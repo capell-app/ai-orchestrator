@@ -32,6 +32,7 @@ use Capell\AIOrchestrator\Support\Ai\PrismProvider;
 use Capell\AIOrchestrator\Support\Ai\PromptRepository;
 use Capell\AIOrchestrator\Support\AIOrchestratorModuleRegistry;
 use Capell\AIOrchestrator\Support\AIOrchestratorPolicyGuardrailRegistry;
+use Capell\AIOrchestrator\Upgrade\RetireMediaAIRecordUpgradeTask;
 use Capell\Core\Support\Packages\AbstractPackageServiceProvider;
 use Capell\MediaAI\Console\Commands\QueueImageDoctorBatchCommand;
 use Capell\MediaAI\Console\Commands\RestoreImageDoctorMetadataCommand;
@@ -97,6 +98,9 @@ final class AIOrchestratorServiceProvider extends AbstractPackageServiceProvider
 
         $this->registerMediaAIBindings();
         $this->registerSpendCapBindings();
+
+        // Registered before AI Orchestrator boots its installed runtime, because capell:upgrade runs it on every site.
+        $this->app->tag([RetireMediaAIRecordUpgradeTask::class], RetireMediaAIRecordUpgradeTask::TAG);
     }
 
     public function registerSettingsRepository(): void

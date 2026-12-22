@@ -10,7 +10,6 @@ return [
     'field_alt' => 'Alternativtext',
     'field_caption' => 'Bildunterschrift',
     'doctor_image' => 'Bild-Doctor',
-    'doctor_image_unavailable' => 'Image Doctor ist noch nicht mit einem Bildbearbeitungsdienst verbunden. Bitten Sie Ihre Entwicklerin oder Ihren Entwickler, die Verbindung einzurichten.',
     'doctor_image_description' => 'Der Anbieter kann einen Alternativtext und eine Bildunterschrift zurückgeben. Standardmäßig füllen sie nur leere Felder des Originals. Ein generiertes Bild wird als separates Element gespeichert, und das Original bleibt unverändert an seinem Platz. Bei einem Einzelbild-Platz, etwa dem Hauptbild einer Seite oder einem Website-Logo, wird die Bearbeitung in der Medienbibliothek gespeichert, und das Original bleibt an seinem Platz. Um die Bearbeitung dort zu verwenden, laden Sie sie selbst an diesem Platz hoch.',
     'metadata_policy' => 'Metadaten des Originalbilds',
     'metadata_preserve' => 'Vorhandenen Alternativtext und vorhandene Bildunterschrift beibehalten; nur leere Felder füllen',

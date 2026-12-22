@@ -108,4 +108,5 @@ return [
     'settings_brand_voice_banned_words_info' => 'Words and phrases the AI must never use.',
     'settings_brand_voice_examples' => 'Brand voice: examples',
     'settings_brand_voice_examples_info' => 'A few sentences that sound right for the site. They are sent to the AI provider with every prompt.',
+    'upgrade_retire_media_ai' => 'Clear the old Media AI record and keep image editing as the site had it',
 ];

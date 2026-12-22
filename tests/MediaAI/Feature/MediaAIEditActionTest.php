@@ -266,16 +266,15 @@ it('keeps image editing on for installs that never saved the switch', function (
     expect(ResolveMediaAIEnabledAction::run())->toBeFalse();
 });
 
-it('shows the doctor action as unavailable, with the reason, until an image service is connected', function (): void {
+it('hides the doctor action, with no disabled button or explanation, until an image service is connected', function (): void {
     Assert::assertInstanceOf(NullImageDoctor::class, resolve(ImageDoctor::class));
 
     Livewire::test(EditMedia::class, [
         'record' => createMediaAIImage()->getRouteKey(),
     ])
         ->assertSuccessful()
-        ->assertActionVisible('doctor-image')
-        ->assertActionDisabled('doctor-image')
-        ->assertSee((string) __('capell-ai-orchestrator::media-ai.doctor_image_unavailable'));
+        ->assertActionHidden('doctor-image')
+        ->assertDontSee('not connected to an image editing service');
 });
 
 it('requires the configured ai orchestrator capability before selecting the adapter', function (): void {

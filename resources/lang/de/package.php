@@ -108,4 +108,5 @@ return [
     'settings_brand_voice_banned_words_info' => 'Wörter und Wendungen, die die KI nie verwenden darf.',
     'settings_brand_voice_examples' => 'Markenstimme: Beispiele',
     'settings_brand_voice_examples_info' => 'Einige Sätze, die für die Website passend klingen. Sie werden mit jedem Prompt an den KI-Anbieter gesendet.',
+    'upgrade_retire_media_ai' => 'Den alten Media-AI-Eintrag entfernen und die Bildbearbeitung so lassen, wie die Website sie hatte',
 ];

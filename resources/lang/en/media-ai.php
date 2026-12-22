@@ -10,7 +10,6 @@ return [
     'field_alt' => 'alternative text',
     'field_caption' => 'caption',
     'doctor_image' => 'Doctor image',
-    'doctor_image_unavailable' => 'Image Doctor is not connected to an image editing service yet. Ask your developer to set it up.',
     'doctor_image_description' => "The provider may return alternative text and a caption, which by default only fill empty fields on the original. A generated image is saved as a separate item and the original is untouched. For a one-image place such as a page's main image or a site logo, the edit is saved to the media library but not applied. Upload it to that place yourself to use it.",
     'metadata_policy' => 'Original image metadata',
     'metadata_preserve' => 'Keep existing alternative text and caption; fill only empty fields',

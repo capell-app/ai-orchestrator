@@ -5,9 +5,9 @@
         "default": {
             "source": {
                 "ref": "HEAD",
-                "commit": "11f5f87c42bd1f7340fe3f6cb860ed3966b28d6b",
+                "commit": "4574d2530aadb13aff487a362acba862375d93cd",
                 "providers": {
-                    "Providers/AIOrchestratorServiceProvider.php": "de52186ea99d0944adbd874ceb31229c9805508fe3764818b3878023d435ff34",
+                    "Providers/AIOrchestratorServiceProvider.php": "cb9fca8d8f924e1b8316a16bf4bb4b01df7b5c3a4fc509afe6ac851da92b82d8",
                     "Providers/MigrationMetadataServiceProvider.php": "a0b4f780698e64c734add0ddcc74da295c398b78b5ed1061de9d3208b3d4de20"
                 },
                 "configure": null
@@ -667,6 +667,9 @@
                     ],
                     "capell-admin:resource-header-actions": [
                         "Capell\\AIOrchestrator\\Support\\Admin\\AiAssistantPageResourceExtender"
+                    ],
+                    "capell.upgrade-tasks": [
+                        "Capell\\AIOrchestrator\\Upgrade\\RetireMediaAIRecordUpgradeTask"
                     ]
                 },
                 "tags": {
@@ -675,6 +678,9 @@
                     ],
                     "capell-admin:resource-header-actions": [
                         "Capell\\AIOrchestrator\\Support\\Admin\\AiAssistantPageResourceExtender"
+                    ],
+                    "capell.upgrade-tasks": [
+                        "Capell\\AIOrchestrator\\Upgrade\\RetireMediaAIRecordUpgradeTask"
                     ]
                 },
                 "views": {
@@ -1164,11 +1170,17 @@
                 "tagged-consumers": {
                     "capell-admin:media-edit-actions": [
                         "Capell\\MediaAI\\Filament\\MediaAIEditActionExtender"
+                    ],
+                    "capell.upgrade-tasks": [
+                        "Capell\\AIOrchestrator\\Upgrade\\RetireMediaAIRecordUpgradeTask"
                     ]
                 },
                 "tags": {
                     "capell-admin:media-edit-actions": [
                         "Capell\\MediaAI\\Filament\\MediaAIEditActionExtender"
+                    ],
+                    "capell.upgrade-tasks": [
+                        "Capell\\AIOrchestrator\\Upgrade\\RetireMediaAIRecordUpgradeTask"
                     ]
                 },
                 "views": {
