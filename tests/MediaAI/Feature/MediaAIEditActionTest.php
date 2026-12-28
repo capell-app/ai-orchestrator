@@ -704,11 +704,12 @@ it('leaves image doctor provider failures to the queued job', function (): void 
 });
 
 it('authorizes doctor requests against the media update policy', function (): void {
+    $media = createMediaAIImage();
     test()->actingAs(createMediaAIReadOnlyUser());
 
     $action = (new MediaAIEditActionExtender)->getHeaderActions(new EditMedia)[0];
 
-    expect($action->record(createMediaAIImage())->isAuthorized())->toBeFalse();
+    expect($action->record($media)->isAuthorized())->toBeFalse();
 });
 
 it('caps an explicit batch limit at the configured maximum', function (): void {

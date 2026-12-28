@@ -11,6 +11,7 @@ class AIOrchestratorCapabilityData extends Data
 {
     /**
      * @param  class-string  $actionClass
+     * @param  string|null  $requiredAbility  the Gate ability checked with the run, which must also check the site of any record the run names; without one only a trusted internal run is allowed
      */
     public function __construct(
         public string $key,

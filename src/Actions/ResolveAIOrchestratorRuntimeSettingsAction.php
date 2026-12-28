@@ -34,7 +34,6 @@ final class ResolveAIOrchestratorRuntimeSettingsAction
             $provider['allowed_models'] = $this->modelList($saved['allowed_models'] ?? $provider['allowed_models'] ?? []);
             $rateLimiting['enabled'] = true;
             $provider['redact_personal_data'] = (bool) ($saved['redact_personal_data'] ?? $provider['redact_personal_data'] ?? true);
-            $provider['restore_redacted_output'] = (bool) ($saved['restore_redacted_output'] ?? $provider['restore_redacted_output'] ?? false);
 
             foreach (['title_generation', 'meta_description', 'content_generation', 'rewrite_content'] as $key) {
                 $base = is_array($prompts[$key] ?? null) ? $prompts[$key] : [];

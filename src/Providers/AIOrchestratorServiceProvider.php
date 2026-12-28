@@ -28,6 +28,7 @@ use Capell\AIOrchestrator\Support\Ai\AiTokenCounter;
 use Capell\AIOrchestrator\Support\Ai\Cache\RateLimitCache;
 use Capell\AIOrchestrator\Support\Ai\Concerns\NormalizesAiValues;
 use Capell\AIOrchestrator\Support\Ai\ManagedProviderCallRepository;
+use Capell\AIOrchestrator\Support\Ai\PageQuestionPrompt;
 use Capell\AIOrchestrator\Support\Ai\PrismProvider;
 use Capell\AIOrchestrator\Support\Ai\PromptRepository;
 use Capell\AIOrchestrator\Support\AIOrchestratorModuleRegistry;
@@ -39,6 +40,7 @@ use Capell\MediaAI\Console\Commands\RestoreImageDoctorMetadataCommand;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Support\Facades\Gate;
 use Override;
 use Spatie\LaravelPackageTools\Package;
 
@@ -117,6 +119,7 @@ final class AIOrchestratorServiceProvider extends AbstractPackageServiceProvider
         $this->app->tag([AiAssistantPageResourceExtender::class], ResourceHeaderActionExtender::TAG);
         $this->bootMediaAI();
         $this->bootSpendCaps();
+        Gate::define(AIAuthoringModule::WRITE_ABILITY, AIAuthoringModule::allowsWriting(...));
 
         $this
             ->registerServices()
@@ -145,18 +148,21 @@ final class AIOrchestratorServiceProvider extends AbstractPackageServiceProvider
 
     private function registerAiEngineBindings(): self
     {
-        $this->app->singleton(AIOrchestratorRuntimeSettingsData::class, fn (): AIOrchestratorRuntimeSettingsData => ResolveAIOrchestratorRuntimeSettingsAction::run());
-        $this->app->singleton(PrismProvider::class, fn (Application $app): PrismProvider => new PrismProvider(
+        // Scoped, so a worker that keeps running reads the settings again for each job: a key that was removed is not used.
+        $this->app->scoped(AIOrchestratorRuntimeSettingsData::class, fn (): AIOrchestratorRuntimeSettingsData => ResolveAIOrchestratorRuntimeSettingsAction::run());
+        $this->app->scoped(PrismProvider::class, fn (Application $app): PrismProvider => new PrismProvider(
             $app->make(AIOrchestratorRuntimeSettingsData::class)->provider,
             $app->make(AIGenerationCache::class),
             $app->make(ManagedProviderCallRepository::class),
         ));
 
-        $this->app->singleton(PromptRepository::class, fn (Application $app): PromptRepository => new PromptRepository($app->make(AIOrchestratorRuntimeSettingsData::class)->prompts, $app->make(AIOrchestratorRuntimeSettingsData::class)->brandVoice));
+        $this->app->scoped(PromptRepository::class, fn (Application $app): PromptRepository => new PromptRepository($app->make(AIOrchestratorRuntimeSettingsData::class)->prompts, $app->make(AIOrchestratorRuntimeSettingsData::class)->brandVoice));
+
+        $this->app->scoped(PageQuestionPrompt::class, fn (Application $app): PageQuestionPrompt => new PageQuestionPrompt($app->make(AIOrchestratorRuntimeSettingsData::class)->brandVoice));
 
         $this->app->singleton(AiResponseParser::class, fn (): AiResponseParser => new AiResponseParser);
 
-        $this->app->singleton(AiRateLimiter::class, fn (Application $app): AiRateLimiter => new AiRateLimiter(
+        $this->app->scoped(AiRateLimiter::class, fn (Application $app): AiRateLimiter => new AiRateLimiter(
             $app->make(RateLimitCache::class),
             $app->make(AIOrchestratorRuntimeSettingsData::class)->rateLimiting,
         ));
@@ -165,7 +171,7 @@ final class AIOrchestratorServiceProvider extends AbstractPackageServiceProvider
 
         $this->app->singleton(AIGenerationCache::class, fn (Application $app): AIGenerationCache => new AIGenerationCache(
             $this->aiString(config('cache.default')),
-            $this->aiInt(config('capell-ai-orchestrator.cache.ttl', 86400)),
+            $this->aiInt(config('capell-ai-orchestrator.cache.ttl', 600)),
         ));
 
         $this->app->singleton(RateLimitCache::class, fn (Application $app): RateLimitCache => new RateLimitCache($this->aiString(config('cache.default'))));

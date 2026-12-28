@@ -5,9 +5,9 @@
         "default": {
             "source": {
                 "ref": "HEAD",
-                "commit": "4574d2530aadb13aff487a362acba862375d93cd",
+                "commit": "0a18fb0f0d8248b179cead0e48cb2d23264554a1",
                 "providers": {
-                    "Providers/AIOrchestratorServiceProvider.php": "cb9fca8d8f924e1b8316a16bf4bb4b01df7b5c3a4fc509afe6ac851da92b82d8",
+                    "Providers/AIOrchestratorServiceProvider.php": "870192dceb9b01c84d18af847515184ab1b16593a73e65ac44fa08c510f40215",
                     "Providers/MigrationMetadataServiceProvider.php": "a0b4f780698e64c734add0ddcc74da295c398b78b5ed1061de9d3208b3d4de20"
                 },
                 "configure": null
@@ -34,7 +34,7 @@
                     "Capell\\AIOrchestrator\\Data\\AIOrchestratorRuntimeSettingsData": {
                         "concrete": [
                             "<package>/src/Providers/AIOrchestratorServiceProvider.php",
-                            "Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider():Capell\\AIOrchestrator\\Data\\AIOrchestratorRuntimeSettingsData bound=Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider source=883a0eb402ebcbe8a9d31e09f265aa8d",
+                            "Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider():Capell\\AIOrchestrator\\Data\\AIOrchestratorRuntimeSettingsData bound=Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider source=73df6ca053bba7b056ea26e2a121bf87",
                             []
                         ],
                         "shared": true
@@ -64,7 +64,7 @@
                     "Capell\\AIOrchestrator\\Support\\Ai\\AIGenerationCache": {
                         "concrete": [
                             "<package>/src/Providers/AIOrchestratorServiceProvider.php",
-                            "Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider(Illuminate\\Contracts\\Foundation\\Application $app):Capell\\AIOrchestrator\\Support\\Ai\\AIGenerationCache bound=Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider source=e37d51da5a498ce6b08d2ad4e80fa05a",
+                            "Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider(Illuminate\\Contracts\\Foundation\\Application $app):Capell\\AIOrchestrator\\Support\\Ai\\AIGenerationCache bound=Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider source=63f23b31929d942a8aa1d931e67733be",
                             []
                         ],
                         "shared": true
@@ -72,7 +72,7 @@
                     "Capell\\AIOrchestrator\\Support\\Ai\\AiRateLimiter": {
                         "concrete": [
                             "<package>/src/Providers/AIOrchestratorServiceProvider.php",
-                            "Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider(Illuminate\\Contracts\\Foundation\\Application $app):Capell\\AIOrchestrator\\Support\\Ai\\AiRateLimiter bound=Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider source=ec7d6828188cbf49b747f2c8e3cc142c",
+                            "Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider(Illuminate\\Contracts\\Foundation\\Application $app):Capell\\AIOrchestrator\\Support\\Ai\\AiRateLimiter bound=Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider source=541e7f52d4cc2c2a325d8a99d85ae149",
                             []
                         ],
                         "shared": true
@@ -112,10 +112,18 @@
                         ],
                         "shared": true
                     },
+                    "Capell\\AIOrchestrator\\Support\\Ai\\PageQuestionPrompt": {
+                        "concrete": [
+                            "<package>/src/Providers/AIOrchestratorServiceProvider.php",
+                            "Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider(Illuminate\\Contracts\\Foundation\\Application $app):Capell\\AIOrchestrator\\Support\\Ai\\PageQuestionPrompt bound=Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider source=06dade79b7c182926646e6ed0ce722ea",
+                            []
+                        ],
+                        "shared": true
+                    },
                     "Capell\\AIOrchestrator\\Support\\Ai\\PrismProvider": {
                         "concrete": [
                             "<package>/src/Providers/AIOrchestratorServiceProvider.php",
-                            "Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider(Illuminate\\Contracts\\Foundation\\Application $app):Capell\\AIOrchestrator\\Support\\Ai\\PrismProvider bound=Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider source=852ec339f2e10c5c3f5f6d30b06bfb59",
+                            "Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider(Illuminate\\Contracts\\Foundation\\Application $app):Capell\\AIOrchestrator\\Support\\Ai\\PrismProvider bound=Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider source=76b539dde964e3e3f5f3296f26b6f76a",
                             []
                         ],
                         "shared": true
@@ -123,7 +131,7 @@
                     "Capell\\AIOrchestrator\\Support\\Ai\\PromptRepository": {
                         "concrete": [
                             "<package>/src/Providers/AIOrchestratorServiceProvider.php",
-                            "Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider(Illuminate\\Contracts\\Foundation\\Application $app):Capell\\AIOrchestrator\\Support\\Ai\\PromptRepository bound=Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider source=808a56da9ea5cf1dd58c29310687df70",
+                            "Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider(Illuminate\\Contracts\\Foundation\\Application $app):Capell\\AIOrchestrator\\Support\\Ai\\PromptRepository bound=Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider source=409de8813d98d2674690e2c392963b9f",
                             []
                         ],
                         "shared": true
@@ -184,7 +192,7 @@
                 },
                 "config-defaults": {
                     "capell-ai-orchestrator.php": {
-                        "cache.ttl": 86400,
+                        "cache.ttl": 600,
                         "features.ai_content_brief.enabled": true,
                         "features.ai_content_brief.handler": null,
                         "features.ai_content_brief.model": "gpt-4o",
@@ -208,7 +216,7 @@
                         "prism.image_model": "dall-e-3",
                         "prism.image_provider": "openai",
                         "prism.image_size": "1024x1024",
-                        "prism.max_prompt_chars": 32000,
+                        "prism.max_prompt_chars": 60000,
                         "prism.max_retries": 3,
                         "prism.max_tokens": "<secret>",
                         "prism.model": "gpt-4o",
@@ -216,7 +224,6 @@
                         "prism.redact_personal_data": true,
                         "prism.redaction_disabled_site_ids": [],
                         "prism.require_queue_for_web": true,
-                        "prism.restore_redacted_output": false,
                         "prism.retry_delay_ms": 500,
                         "prism.timeout_seconds": 30,
                         "prompts.ai_content_brief.max_tokens": "<secret>",
@@ -353,7 +360,6 @@
                     "capell-ai-orchestrator.prism.redact_personal_data",
                     "capell-ai-orchestrator.prism.redaction_disabled_site_ids",
                     "capell-ai-orchestrator.prism.require_queue_for_web",
-                    "capell-ai-orchestrator.prism.restore_redacted_output",
                     "capell-ai-orchestrator.prism.retry_delay_ms",
                     "capell-ai-orchestrator.prism.timeout_seconds",
                     "capell-ai-orchestrator.prompts",
@@ -486,6 +492,11 @@
                     "settings.repositories.ai-orchestrator.type": "Capell\\AIOrchestrator\\Settings\\AIOrchestratorSettingsRepository"
                 },
                 "gates": {
+                    "capell-ai-orchestrator.write-content": [
+                        "<package>/src/Integrations/Authoring/AIAuthoringModule.php",
+                        "static Capell\\AIOrchestrator\\Integrations\\Authoring\\AIAuthoringModule::allowsWriting(mixed $user, mixed $run):bool source=9d96c45c9eb976b54ff74c7cd642f64e",
+                        []
+                    ],
                     "capell-media-ai.doctor-image": [
                         "<package>/src/Providers/Concerns/RegistersMediaAI.php",
                         "static Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider(mixed $user, mixed $run):bool source=15c3e086c1f2252e83ada87514f7c2fa",
@@ -692,7 +703,7 @@
                     "Capell\\AIOrchestrator\\Data\\AIOrchestratorRuntimeSettingsData": {
                         "concrete": [
                             "<package>/src/Providers/AIOrchestratorServiceProvider.php",
-                            "Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider():Capell\\AIOrchestrator\\Data\\AIOrchestratorRuntimeSettingsData bound=Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider source=883a0eb402ebcbe8a9d31e09f265aa8d",
+                            "Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider():Capell\\AIOrchestrator\\Data\\AIOrchestratorRuntimeSettingsData bound=Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider source=73df6ca053bba7b056ea26e2a121bf87",
                             []
                         ],
                         "shared": true
@@ -722,7 +733,7 @@
                     "Capell\\AIOrchestrator\\Support\\Ai\\AIGenerationCache": {
                         "concrete": [
                             "<package>/src/Providers/AIOrchestratorServiceProvider.php",
-                            "Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider(Illuminate\\Contracts\\Foundation\\Application $app):Capell\\AIOrchestrator\\Support\\Ai\\AIGenerationCache bound=Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider source=e37d51da5a498ce6b08d2ad4e80fa05a",
+                            "Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider(Illuminate\\Contracts\\Foundation\\Application $app):Capell\\AIOrchestrator\\Support\\Ai\\AIGenerationCache bound=Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider source=63f23b31929d942a8aa1d931e67733be",
                             []
                         ],
                         "shared": true
@@ -730,7 +741,7 @@
                     "Capell\\AIOrchestrator\\Support\\Ai\\AiRateLimiter": {
                         "concrete": [
                             "<package>/src/Providers/AIOrchestratorServiceProvider.php",
-                            "Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider(Illuminate\\Contracts\\Foundation\\Application $app):Capell\\AIOrchestrator\\Support\\Ai\\AiRateLimiter bound=Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider source=ec7d6828188cbf49b747f2c8e3cc142c",
+                            "Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider(Illuminate\\Contracts\\Foundation\\Application $app):Capell\\AIOrchestrator\\Support\\Ai\\AiRateLimiter bound=Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider source=541e7f52d4cc2c2a325d8a99d85ae149",
                             []
                         ],
                         "shared": true
@@ -770,10 +781,18 @@
                         ],
                         "shared": true
                     },
+                    "Capell\\AIOrchestrator\\Support\\Ai\\PageQuestionPrompt": {
+                        "concrete": [
+                            "<package>/src/Providers/AIOrchestratorServiceProvider.php",
+                            "Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider(Illuminate\\Contracts\\Foundation\\Application $app):Capell\\AIOrchestrator\\Support\\Ai\\PageQuestionPrompt bound=Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider source=06dade79b7c182926646e6ed0ce722ea",
+                            []
+                        ],
+                        "shared": true
+                    },
                     "Capell\\AIOrchestrator\\Support\\Ai\\PrismProvider": {
                         "concrete": [
                             "<package>/src/Providers/AIOrchestratorServiceProvider.php",
-                            "Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider(Illuminate\\Contracts\\Foundation\\Application $app):Capell\\AIOrchestrator\\Support\\Ai\\PrismProvider bound=Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider source=852ec339f2e10c5c3f5f6d30b06bfb59",
+                            "Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider(Illuminate\\Contracts\\Foundation\\Application $app):Capell\\AIOrchestrator\\Support\\Ai\\PrismProvider bound=Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider source=76b539dde964e3e3f5f3296f26b6f76a",
                             []
                         ],
                         "shared": true
@@ -781,7 +800,7 @@
                     "Capell\\AIOrchestrator\\Support\\Ai\\PromptRepository": {
                         "concrete": [
                             "<package>/src/Providers/AIOrchestratorServiceProvider.php",
-                            "Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider(Illuminate\\Contracts\\Foundation\\Application $app):Capell\\AIOrchestrator\\Support\\Ai\\PromptRepository bound=Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider source=808a56da9ea5cf1dd58c29310687df70",
+                            "Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider(Illuminate\\Contracts\\Foundation\\Application $app):Capell\\AIOrchestrator\\Support\\Ai\\PromptRepository bound=Capell\\AIOrchestrator\\Providers\\AIOrchestratorServiceProvider source=409de8813d98d2674690e2c392963b9f",
                             []
                         ],
                         "shared": true
@@ -842,7 +861,7 @@
                 },
                 "config-defaults": {
                     "capell-ai-orchestrator.php": {
-                        "cache.ttl": 86400,
+                        "cache.ttl": 600,
                         "features.ai_content_brief.enabled": true,
                         "features.ai_content_brief.handler": null,
                         "features.ai_content_brief.model": "gpt-4o",
@@ -866,7 +885,7 @@
                         "prism.image_model": "dall-e-3",
                         "prism.image_provider": "openai",
                         "prism.image_size": "1024x1024",
-                        "prism.max_prompt_chars": 32000,
+                        "prism.max_prompt_chars": 60000,
                         "prism.max_retries": 3,
                         "prism.max_tokens": "<secret>",
                         "prism.model": "gpt-4o",
@@ -874,7 +893,6 @@
                         "prism.redact_personal_data": true,
                         "prism.redaction_disabled_site_ids": [],
                         "prism.require_queue_for_web": true,
-                        "prism.restore_redacted_output": false,
                         "prism.retry_delay_ms": 500,
                         "prism.timeout_seconds": 30,
                         "prompts.ai_content_brief.max_tokens": "<secret>",
@@ -1011,7 +1029,6 @@
                     "capell-ai-orchestrator.prism.redact_personal_data",
                     "capell-ai-orchestrator.prism.redaction_disabled_site_ids",
                     "capell-ai-orchestrator.prism.require_queue_for_web",
-                    "capell-ai-orchestrator.prism.restore_redacted_output",
                     "capell-ai-orchestrator.prism.retry_delay_ms",
                     "capell-ai-orchestrator.prism.timeout_seconds",
                     "capell-ai-orchestrator.prompts",

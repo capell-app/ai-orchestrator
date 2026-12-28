@@ -5,15 +5,21 @@ declare(strict_types=1);
 namespace Capell\AIOrchestrator\Filament\Settings;
 
 use Capell\Admin\Filament\Contracts\HasSchema;
+use Capell\AIOrchestrator\Support\Ai\AiConnection;
+use Capell\AiSpendCaps\Settings\SpendCapSettings;
+use Capell\Core\Facades\CapellCore;
+use Filament\Actions\Action;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\KeyValue;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TagsInput;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Override;
 
@@ -34,6 +40,8 @@ class AIOrchestratorSettingsSchema implements HasSchema
                 ->password()
                 ->revealable()
                 ->autocomplete(false)
+                ->live(onBlur: true)
+                ->afterStateUpdated(self::fillFirstKeyBudget(...))
                 // The saved key is never sent to the browser, and a blank field keeps it.
                 ->afterStateHydrated(fn (TextInput $component): TextInput => $component->state(null))
                 ->dehydrated(fn (?string $state): bool => filled($state)),
@@ -79,11 +87,23 @@ class AIOrchestratorSettingsSchema implements HasSchema
                         ->columns(2)
                         ->columnSpanFull()
                         ->schema([
+                            Callout::make(__('capell-ai-orchestrator::spend-caps.settings_assistant_needs_budget'))
+                                ->key('assistantNeedsBudget')
+                                ->description(fn (): string => (string) __('capell-ai-orchestrator::spend-caps.settings_assistant_needs_budget_info', self::firstBudget()))
+                                ->warning()
+                                ->columnSpanFull()
+                                ->visible(self::assistantNeedsBudget(...))
+                                ->actions([
+                                    Action::make('useFirstBudget')
+                                        ->label(fn (): string => (string) __('capell-ai-orchestrator::spend-caps.settings_use_first_budget', self::firstBudget()))
+                                        ->action(static fn (Set $set): mixed => $set('spend_monthly_budget', SpendCapSettings::FIRST_KEY_MONTHLY_BUDGET)),
+                                ]),
                             TextInput::make('spend_monthly_budget')
                                 ->label(__('capell-ai-orchestrator::spend-caps.settings_monthly_budget'))
                                 ->helperText(__('capell-ai-orchestrator::spend-caps.settings_monthly_budget_info'))
                                 ->numeric()
                                 ->required()
+                                ->live(onBlur: true)
                                 ->minValue(0),
                             TextInput::make('spend_per_user_daily_limit')
                                 ->label(__('capell-ai-orchestrator::spend-caps.settings_per_user_daily_limit'))
@@ -112,9 +132,6 @@ class AIOrchestratorSettingsSchema implements HasSchema
                         ->label(__('capell-ai-orchestrator::package.settings_redact_personal_data'))
                         ->helperText(__('capell-ai-orchestrator::package.settings_redact_personal_data_info'))
                         ->default(true),
-                    Checkbox::make('restore_redacted_output')
-                        ->label(__('capell-ai-orchestrator::package.settings_restore_redacted_output'))
-                        ->helperText(__('capell-ai-orchestrator::package.settings_restore_redacted_output_info')),
                     TextInput::make('rate_limiting_requests_per_minute')
                         ->label(__('capell-ai-orchestrator::package.settings_rate_limiting'))
                         ->helperText(__('capell-ai-orchestrator::package.settings_rate_limiting_info'))
@@ -190,5 +207,38 @@ class AIOrchestratorSettingsSchema implements HasSchema
                         ]),
                 ]),
         ];
+    }
+
+    /** A site can have its key from before the first budget was filled in, or in the server's configuration. */
+    private static function assistantNeedsBudget(Get $get): bool
+    {
+        $budget = $get('spend_monthly_budget');
+
+        return CapellCore::isPackageAvailable('capell-app/layout-builder')
+            && AiConnection::isPaid()
+            && ! (is_numeric($budget) && (float) $budget > 0.0);
+    }
+
+    /** @return array{amount: int, currency: string} */
+    private static function firstBudget(): array
+    {
+        $currency = config('capell-ai-spend-caps.currency', 'USD');
+
+        return ['amount' => SpendCapSettings::FIRST_KEY_MONTHLY_BUDGET, 'currency' => is_string($currency) ? $currency : 'USD'];
+    }
+
+    /**
+     * A site's first key starts it with a monthly budget, in the field where the owner sees it and can change it
+     * before saving. An amount that is already there stays, and so does the choice of a site that has a key.
+     */
+    private static function fillFirstKeyBudget(?string $state, ?string $old, Get $get, Set $set): void
+    {
+        $budget = $get('prompts.spend_monthly_budget');
+
+        if (blank($state) || filled($old) || (is_numeric($budget) && (float) $budget > 0.0) || AiConnection::isPaid()) {
+            return;
+        }
+
+        $set('prompts.spend_monthly_budget', SpendCapSettings::FIRST_KEY_MONTHLY_BUDGET);
     }
 }

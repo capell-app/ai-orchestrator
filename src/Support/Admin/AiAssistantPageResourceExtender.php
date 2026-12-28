@@ -15,6 +15,7 @@ use Capell\AIOrchestrator\Enums\AiProviderProblem;
 use Capell\AIOrchestrator\Settings\AIOrchestratorSettings;
 use Capell\AIOrchestrator\Support\Ai\AiConnection;
 use Capell\AIOrchestrator\Support\Ai\AiProviderConfiguration;
+use Capell\AIOrchestrator\Support\Ai\EditorText;
 use Capell\Core\Actions\Ai\RecordAiProvenanceAction;
 use Capell\Core\Actions\ContentLocks\FindConflictingContentLockAction;
 use Capell\Core\Data\Ai\AiProvenanceRecordData;
@@ -29,6 +30,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Components\Wizard;
@@ -135,14 +137,45 @@ final class AiAssistantPageResourceExtender implements ResourceHeaderActionExten
                             ->default(true)
                             ->visible(fn (Get $get): bool => in_array('meta', $this->selectedFields($get), true)),
                     ])
-                    ->afterValidation(function (Get $get, Set $set, mixed $livewire): void {
-                        $set('generated', $this->generatePayload($this->inputsFromState($get), $livewire));
-                    }),
+                    ->afterValidation(fn (Get $get, Set $set, mixed $livewire) => $this->suggest($get, $set, $livewire)),
 
                 Step::make(__('capell-ai-orchestrator::package.ai_assistant_step_review'))
-                    ->schema(fn (Get $get): array => $this->reviewComponents($this->generatedState($get))),
+                    ->schema(fn (Get $get, mixed $livewire): array => [
+                        ...$this->reviewComponents(
+                            $this->generatedState($get),
+                            $this->isMadeOfBlocks($livewire, $this->intOrNull($get('targetLanguageId'))),
+                        ),
+                        Actions::make([
+                            Action::make('suggestAgain')
+                                ->label(__('capell-ai-orchestrator::package.ai_assistant_suggest_again'))
+                                ->icon(Heroicon::OutlinedArrowPath)
+                                ->color('gray')
+                                ->action(fn (Get $get, Set $set, mixed $livewire) => $this->suggest($get, $set, $livewire, again: true)),
+                        ])->visible($this->hasSuggestions($this->generatedState($get))),
+                    ]),
             ]),
         ];
+    }
+
+    /** Puts the suggestions for these choices in the review step. The same page text and choices give the same ones until somebody asks again. */
+    private function suggest(Get $get, Set $set, mixed $livewire, bool $again = false): void
+    {
+        $shown = $this->generatedState($get);
+        $generated = $this->generatePayload($this->inputsFromState($get), $livewire, $again);
+
+        if ($generated !== [] && $generated === $shown) {
+            return;
+        }
+
+        $set('generated', $generated);
+        // The box is drawn after the form was filled, when a default no longer reaches it.
+        $set('apply.content', is_string($generated['content'] ?? null) ? $generated['content'] : null);
+    }
+
+    /** @param  array<string, mixed>  $generated */
+    private function hasSuggestions(array $generated): bool
+    {
+        return array_filter($generated, filled(...)) !== [];
     }
 
     /**
@@ -178,7 +211,7 @@ final class AiAssistantPageResourceExtender implements ResourceHeaderActionExten
             return [];
         }
 
-        return array_values(array_filter($fields, 'is_string'));
+        return array_values(array_filter($fields, is_string(...)));
     }
 
     /**
@@ -217,7 +250,7 @@ final class AiAssistantPageResourceExtender implements ResourceHeaderActionExten
      * @param  array<string, mixed>  $inputs
      * @return array<string, mixed>
      */
-    private function generatePayload(array $inputs, mixed $livewire): array
+    private function generatePayload(array $inputs, mixed $livewire, bool $again): array
     {
         $targetLanguageId = $this->intOrNull($inputs['targetLanguageId'] ?? null);
 
@@ -230,7 +263,7 @@ final class AiAssistantPageResourceExtender implements ResourceHeaderActionExten
 
         $request = QueueAiAssistantGenerationAction::run(new AiAssistantGenerationData(
             fields: $this->selectedFieldsFrom($inputs['fields'] ?? null),
-            content: $this->stringFrom($sourceTranslation, 'content'),
+            content: EditorText::from($sourceTranslation['content'] ?? null),
             currentTitle: $this->stringFrom($sourceTranslation, 'title'),
             keywords: is_string($inputs['keywords'] ?? null) ? $inputs['keywords'] : '',
             pageId: is_int($pageKey) || is_string($pageKey) ? $pageKey : null,
@@ -242,9 +275,16 @@ final class AiAssistantPageResourceExtender implements ResourceHeaderActionExten
             contentTargetLength: $this->intOrNull($inputs['contentTargetLength'] ?? null),
             metaIncludeCurrent: ($inputs['metaIncludeCurrent'] ?? false) === true,
             actor: Auth::user(),
-        ));
+        ), $again);
 
         if ($request->status === AiGenerationRequestStatus::Completed) {
+            $generated = $request->generated ?? [];
+
+            // There is nothing to keep, so the next time somebody presses Next the service is asked again.
+            if (! $this->hasSuggestions($generated)) {
+                $request->update(['expires_at' => now()]);
+            }
+
             foreach ($request->failures ?? [] as $message) {
                 Notification::make()
                     ->title(__('capell-ai-orchestrator::package.ai_assistant_generation_failed'))
@@ -253,7 +293,7 @@ final class AiAssistantPageResourceExtender implements ResourceHeaderActionExten
                     ->send();
             }
 
-            return $request->generated ?? [];
+            return $generated;
         }
 
         if ($request->status === AiGenerationRequestStatus::Failed) {
@@ -282,7 +322,7 @@ final class AiAssistantPageResourceExtender implements ResourceHeaderActionExten
      * @param  array<string, mixed>  $generated
      * @return array<int, Placeholder|Radio|Textarea>
      */
-    private function reviewComponents(array $generated): array
+    private function reviewComponents(array $generated, bool $madeOfBlocks): array
     {
         $components = [];
 
@@ -299,7 +339,9 @@ final class AiAssistantPageResourceExtender implements ResourceHeaderActionExten
         if (is_string($content) && $content !== '') {
             $components[] = Textarea::make('apply.content')
                 ->label(__('capell-ai-orchestrator::package.ai_assistant_review_content'))
-                ->default($content)
+                ->helperText($madeOfBlocks
+                    ? __('capell-ai-orchestrator::package.ai_assistant_review_content_blocks')
+                    : __('capell-ai-orchestrator::package.ai_assistant_review_content_replaces'))
                 ->rows(8);
         }
 
@@ -393,6 +435,11 @@ final class AiAssistantPageResourceExtender implements ResourceHeaderActionExten
                 continue;
             }
 
+            // One piece of text would take the place of every block of the page.
+            if ($field === 'content' && $this->isMadeOfBlocks($livewire, $targetLanguageId)) {
+                continue;
+            }
+
             data_set($data, $path, $value);
             $appliedFields[] = $field;
             $appliedCount++;
@@ -478,6 +525,12 @@ final class AiAssistantPageResourceExtender implements ResourceHeaderActionExten
         return null;
     }
 
+    private function isMadeOfBlocks(mixed $livewire, ?int $languageId): bool
+    {
+        return $languageId !== null
+            && EditorText::isMadeOfBlocks($this->translationStateForLanguage($livewire, $languageId)['content'] ?? null);
+    }
+
     /**
      * @param  array<array-key, mixed>|null  $source
      */
@@ -502,7 +555,7 @@ final class AiAssistantPageResourceExtender implements ResourceHeaderActionExten
     {
         $record = $this->resolveRecord($livewire);
 
-        if ($record === null) {
+        if (! $record instanceof Model) {
             return [];
         }
 
@@ -529,7 +582,7 @@ final class AiAssistantPageResourceExtender implements ResourceHeaderActionExten
 
         $record = $this->resolveRecord($livewire);
 
-        if ($record === null) {
+        if (! $record instanceof Model) {
             return null;
         }
 
@@ -717,7 +770,7 @@ final class AiAssistantPageResourceExtender implements ResourceHeaderActionExten
     /** @return list<AiProviderProblem> */
     private function providerProblems(): array
     {
-        return (new AiProviderConfiguration(resolve(AIOrchestratorRuntimeSettingsData::class)))->problems();
+        return new AiProviderConfiguration(resolve(AIOrchestratorRuntimeSettingsData::class))->problems();
     }
 
     private function unavailableReason(): ?string

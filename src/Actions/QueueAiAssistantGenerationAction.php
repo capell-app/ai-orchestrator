@@ -8,25 +8,29 @@ use Capell\AIOrchestrator\Data\AiAssistantGenerationData;
 use Capell\AIOrchestrator\Enums\AiGenerationRequestStatus;
 use Capell\AIOrchestrator\Jobs\RunAiAssistantGenerationJob;
 use Capell\AIOrchestrator\Models\AiGenerationRequest;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 use RuntimeException;
 
-/** @method static AiGenerationRequest run(AiAssistantGenerationData $data) */
+/** @method static AiGenerationRequest run(AiAssistantGenerationData $data, bool $again = false) */
 final class QueueAiAssistantGenerationAction
 {
     use AsFake;
     use AsObject;
 
-    public function handle(AiAssistantGenerationData $data): AiGenerationRequest
+    /** @param  bool  $again  somebody wants other suggestions than the finished ones for the same page text and choices */
+    public function handle(AiAssistantGenerationData $data, bool $again = false): AiGenerationRequest
     {
         $payload = $this->payload($data);
         $fingerprint = hash('sha256', json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
 
         AiGenerationRequest::query()
             ->where('fingerprint', $fingerprint)
-            ->where('expires_at', '<=', now())
+            ->where(static fn (Builder $query): Builder => $query
+                ->where('expires_at', '<=', now())
+                ->when($again, static fn (Builder $query): Builder => $query->orWhere('status', AiGenerationRequestStatus::Completed)))
             ->delete();
 
         $request = AiGenerationRequest::query()->firstOrCreate(
@@ -110,7 +114,9 @@ final class QueueAiAssistantGenerationAction
 
     private function assertAsynchronousProductionQueue(): void
     {
-        $connection = config('capell-ai-orchestrator.queue.connection') ?? config('queue.default');
+        // Set but empty where the site names no connection of its own, so a default for a missing key is not enough.
+        $connection = config('capell-ai-orchestrator.queue.connection');
+        $connection ??= config('queue.default');
 
         if ($connection === 'sync' && ! app()->environment(['local', 'testing'])) {
             throw new RuntimeException('AI generation requires an asynchronous queue connection outside local and testing environments.');

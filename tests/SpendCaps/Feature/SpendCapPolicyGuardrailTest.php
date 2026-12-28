@@ -416,12 +416,13 @@ it('counts the tokens a managed website draft used towards the caps', function (
     'output the validator rejects' => ['not json'],
 ]);
 
-it('counts an AI translation towards the caps once', function (string $responseText): void {
+it('counts each AI translation somebody asks for towards the caps once', function (string $responseText): void {
     app()->instance(SpendCapSettings::class, spendCapSettings(['per_user_daily_limit' => 0.01]));
     $this->actingAs(new ProviderUser(['id' => 1]));
     app()->instance('prism', new \Prism\Prism\Prism);
     // 4,000 input and 400 output tokens at the listed gpt-4o price of 2.50/10 per million cost 0.014.
-    Prism::fake([new Response(collect(), $responseText, FinishReason::Stop, [], [], new Usage(4000, 400), new Meta('translation-run', 'translation-model'), collect())]);
+    $reply = new Response(collect(), $responseText, FinishReason::Stop, [], [], new Usage(4000, 400), new Meta('translation-run', 'translation-model'), collect());
+    $fake = Prism::fake([$reply, $reply]);
     $translator = new PrismTranslationAITranslator(new PrismProvider(['max_retries' => 1], new AIGenerationCache('array', 120)));
     $translate = function () use ($translator): void {
         try {
@@ -431,18 +432,28 @@ it('counts an AI translation towards the caps once', function (string $responseT
         }
     };
 
+    $spentToday = static function (): float {
+        $now = CarbonImmutable::now();
+
+        return BuildSpendReportAction::run($now->startOfDay(), $now->endOfDay(), 1)->total;
+    };
+
     $translate();
 
-    $now = CarbonImmutable::now();
-
-    expect(BuildSpendReportAction::run($now->startOfDay(), $now->endOfDay(), 1)->total)->toEqualWithDelta(0.014, 0.000001)
+    expect($spentToday())->toEqualWithDelta(0.014, 0.000001)
         ->and((new SpendCapChecker)->denial(1))->toBe(__('capell-ai-orchestrator::spend-caps.denied_daily_limit'));
 
-    // The same translation again is answered from the cache, which spends nothing.
+    // Asking again is a new paid request, so the limit stops it before it is sent.
+    expect($translate(...))->toThrow(AIOrchestratorPolicyGuardrailException::class);
+    $fake->assertCallCount(1);
+
+    // Without the hard stop it is sent, once, and counted like the first.
     app()->instance(SpendCapSettings::class, spendCapSettings(['hard_stop' => false]));
     $translate();
 
-    expect(AIGenerationHistory::query()->count())->toBe(1);
+    $fake->assertCallCount(2);
+    expect(AIGenerationHistory::query()->count())->toBe(2)
+        ->and($spentToday())->toEqualWithDelta(0.028, 0.000001);
 })->with([
     'a usable reply' => ['{"translations":{"greeting":"Bonjour"}}'],
     'an unreadable reply' => ['not json'],

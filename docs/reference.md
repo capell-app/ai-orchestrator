@@ -98,6 +98,10 @@ AI Orchestrator is an **Available** Capell package in the **Capell AI** product 
 - `SuggestPageTitlesAction`
 - `GenerateAiAssistantFieldsAction`
 - `ListAIOrchestratorCapabilitiesAction`
+- `AnswerPageQuestionAction`
+- `AskAboutPageAction`
+- `ReadPageAnswerAction`
+- `StopPageQuestionAction`
 - `QueueAiAssistantGenerationAction`
 - `RegisterAIOrchestratorModuleAction`
 - `ResolveAIOrchestratorRuntimeSettingsAction`
@@ -124,9 +128,12 @@ AI Orchestrator is an **Available** Capell package in the **Capell AI** product 
 - `ValidatedProviderOutputData`
 - `AiAssistantGenerationData`
 - `AiAssistantGenerationResultData`
+- `PageAnswerData`
+- `PageQuestionData`
 
 ### Jobs
 
+- `AnswerPageQuestionJob`
 - `RunAiAssistantGenerationJob`
 
 ### Command signatures

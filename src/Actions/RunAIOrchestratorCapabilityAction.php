@@ -71,13 +71,17 @@ class RunAIOrchestratorCapabilityAction
 
     private function ensureActionIsAuthorized(AIOrchestratorRunData $run, AIOrchestratorCapabilityData $capability): void
     {
-        if ($capability->requiredAbility === null || $capability->requiredAbility === '') {
-            return;
-        }
-
         if ($run->actor === null && $run->internal) {
             return;
         }
+
+        // A capability that does not say which permission it needs is refused rather than
+        // open to everybody.
+        throw_if(
+            $capability->requiredAbility === null || $capability->requiredAbility === '',
+            AuthorizationException::class,
+            (string) __('capell-ai-orchestrator::package.capability_ability_not_stated', ['capability' => $capability->label]),
+        );
 
         throw_unless(
             $run->actor !== null,

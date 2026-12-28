@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace Capell\AiSpendCaps\Filament\Pages;
 
 use BackedEnum;
+use Capell\Admin\Support\Permissions\CapellAbility;
 use Capell\AIOrchestrator\Filament\Concerns\HasAITabs;
 use Capell\AiSpendCaps\Actions\BuildSpendReportAction;
 use Capell\AiSpendCaps\Actions\ResolveSpendReportLabelsAction;
 use Capell\AiSpendCaps\Data\SpendReportData;
 use Capell\AiSpendCaps\Settings\SpendCapSettings;
+use Capell\Core\Contracts\Permissions\UserAccess;
 use Carbon\CarbonImmutable;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
@@ -37,11 +39,11 @@ final class AiUsagePage extends Page
             return false;
         }
 
-        if (method_exists($user, 'isGlobalAdmin') && $user->isGlobalAdmin()) {
+        if (resolve(UserAccess::class)->isGlobalAdministrator($user)) {
             return true;
         }
 
-        return $user->can(self::VIEW_PERMISSION);
+        return CapellAbility::allowsFor($user, self::VIEW_PERMISSION);
     }
 
     #[Override]

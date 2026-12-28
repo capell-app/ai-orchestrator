@@ -7,6 +7,7 @@ namespace Capell\AIOrchestrator\Actions;
 use Capell\AIOrchestrator\Data\AiAssistantGenerationData;
 use Capell\AIOrchestrator\Data\AiAssistantGenerationResultData;
 use Capell\AIOrchestrator\Data\AIOrchestratorRunData;
+use Illuminate\Support\Str;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 use Throwable;
@@ -37,6 +38,12 @@ class GenerateAiAssistantFieldsAction
         'meta' => 'suggest-meta-description',
     ];
 
+    /**
+     * What a title or a description needs of a page. A long page would otherwise pass the limit of one
+     * request (`prism.max_prompt_chars`), which refuses it.
+     */
+    private const int SUMMARY_TEXT_LENGTH = 20_000;
+
     public function handle(AiAssistantGenerationData $data): AiAssistantGenerationResultData
     {
         $generated = [];
@@ -63,7 +70,8 @@ class GenerateAiAssistantFieldsAction
     private function runCapability(string $field, AiAssistantGenerationData $data): mixed
     {
         $context = [
-            'content' => $data->content,
+            // A rewrite takes the place of the page, so it is asked for with all of the text or not at all.
+            'content' => $field === 'content' ? $data->content : Str::limit($data->content, self::SUMMARY_TEXT_LENGTH, preserveWords: true),
             'keywords' => $data->keywords,
             'pageId' => $data->pageId,
             'pageType' => $data->pageType,
@@ -91,6 +99,10 @@ class GenerateAiAssistantFieldsAction
 
         if ($data->siteId !== null) {
             $options['site_id'] = $data->siteId;
+        }
+
+        if ($data->askId !== null) {
+            $options['ask_id'] = $data->askId;
         }
 
         return match ($field) {

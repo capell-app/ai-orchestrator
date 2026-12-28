@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Capell\AIOrchestrator\Support\Ai;
 
+use Capell\AIOrchestrator\Settings\AIOrchestratorSettings;
+use Capell\AiSpendCaps\Settings\SpendCapSettings;
 use Throwable;
 
 /**
@@ -19,5 +21,22 @@ final class AiConnection
         } catch (Throwable) {
             return false;
         }
+    }
+
+    /** Whether the connected provider has to be paid. Ollama is connected without a key and is free. */
+    public static function isPaid(): bool
+    {
+        return resolve(AIOrchestratorSettings::class)->ai_provider !== 'ollama' && self::connected();
+    }
+
+    /** The assistant in the page editor is there for everyone who edits pages, so a paid provider needs a monthly limit first. */
+    public static function answersPageQuestions(): bool
+    {
+        return self::connected() && ! self::needsMonthlyLimit();
+    }
+
+    public static function needsMonthlyLimit(): bool
+    {
+        return self::isPaid() && SpendCapSettings::current()->monthly_budget <= 0.0;
     }
 }

@@ -7,18 +7,24 @@ namespace Capell\AIOrchestrator\Filament\Pages;
 use BackedEnum;
 use Capell\Admin\Enums\NavigationGroupEnum;
 use Capell\Admin\Filament\Pages\ExtensionsPage;
+use Capell\Admin\Support\Permissions\CapellAbility;
 use Capell\AIOrchestrator\Contracts\AIOrchestratorModule;
 use Capell\AIOrchestrator\Data\AIOrchestratorCapabilityData;
 use Capell\AIOrchestrator\Filament\Concerns\HasAITabs;
 use Capell\AIOrchestrator\Support\AIOrchestratorModuleRegistry;
 use Capell\AiSpendCaps\Filament\Pages\AiUsagePage;
+use Capell\Core\Contracts\Permissions\UserAccess;
+use Capell\Core\Enums\Install\InstallMode;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Override;
 
 final class AIOrchestratorCapabilityCatalogPage extends Page
 {
     use HasAITabs;
+
+    public const string VIEW_PERMISSION = 'View:AIOrchestratorCapabilityCatalogPage';
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedSparkles;
 
@@ -30,6 +36,23 @@ final class AIOrchestratorCapabilityCatalogPage extends Page
     protected static ?int $navigationSort = 60;
 
     protected string $view = 'capell-ai-orchestrator::filament.pages.capability-catalog';
+
+    /**
+     * The owner, and in Capell's own admin whoever was given the right to this screen or to AI usage, which opens from
+     * its tab. An Editor or an Author has neither.
+     */
+    #[Override]
+    public static function canAccess(): bool
+    {
+        $user = auth()->user();
+
+        if (! $user instanceof Authenticatable || ! parent::canAccess()) {
+            return false;
+        }
+
+        return resolve(UserAccess::class)->isGlobalAdministrator($user)
+            || (! InstallMode::isEmbedded() && (CapellAbility::allowsFor($user, self::VIEW_PERMISSION) || AiUsagePage::canAccess()));
+    }
 
     #[Override]
     public static function getNavigationLabel(): string
@@ -55,6 +78,12 @@ final class AIOrchestratorCapabilityCatalogPage extends Page
     public static function getNavigationGroup(): NavigationGroupEnum
     {
         return NavigationGroupEnum::Settings;
+    }
+
+    /** @return array{section: string, about: string} how Capell's Settings screen lists this screen */
+    public static function settingsScreen(): array
+    {
+        return ['section' => 'extensions', 'about' => (string) __('capell-ai-orchestrator::package.settings_screen_about')];
     }
 
     #[Override]

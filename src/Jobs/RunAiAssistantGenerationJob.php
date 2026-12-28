@@ -99,6 +99,8 @@ final class RunAiAssistantGenerationJob implements ShouldBeUnique, ShouldQueue
 
         try {
             $data = $this->generationData($request->payload);
+            // Each time somebody asks has a request of its own.
+            $data->askId = 'ai-assistant-' . $this->requestId;
             $result = GenerateAiAssistantFieldsAction::run($data);
 
             $request->update([
@@ -110,10 +112,10 @@ final class RunAiAssistantGenerationJob implements ShouldBeUnique, ShouldQueue
             ]);
 
             $this->notify($data->actor, 'ai_assistant_generation_completed', true);
-        } catch (Throwable $exception) {
+        } catch (Throwable $throwable) {
             // The failure is recorded and reported once; the row is terminal, so the job does not
             // rethrow into a queue retry that would pay for the same provider call again.
-            $this->markFailed($request, $exception);
+            $this->markFailed($request, $throwable);
         }
     }
 
@@ -187,7 +189,7 @@ final class RunAiAssistantGenerationJob implements ShouldBeUnique, ShouldQueue
     private function stringList(mixed $value): array
     {
         return is_array($value)
-            ? array_values(array_filter($value, 'is_string'))
+            ? array_values(array_filter($value, is_string(...)))
             : [];
     }
 

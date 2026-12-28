@@ -15,16 +15,16 @@ return [
         'retry_delay_ms' => 500,
         'timeout_seconds' => 30,
         'connect_timeout_seconds' => 5,
-        'max_prompt_chars' => 32_000,
+        // The most characters one request may hold, with its instructions. A longer one is refused, never cut.
+        'max_prompt_chars' => 60_000,
         'require_queue_for_web' => true,
         'max_tokens' => 4096,
         // When not empty, only these models can be called. Add EU-hosted model names here to keep data in the EU.
         'allowed_models' => [],
-        // Emails and phone numbers are masked in every provider request. Sites listed here are sent unmasked.
+        // Emails and phone numbers are masked in every provider request, and put back in the answer.
+        // Sites listed here are sent unmasked.
         'redact_personal_data' => true,
         'redaction_disabled_site_ids' => [],
-        // false leaves masked values masked in the output; true puts the originals back.
-        'restore_redacted_output' => false,
         'image_provider' => env('AI_IMAGE_PROVIDER', 'openai'),
         'image_model' => env('AI_IMAGE_MODEL', 'dall-e-3'),
         'image_size' => env('AI_IMAGE_SIZE', '1024x1024'),
@@ -182,6 +182,7 @@ PROMPT,
         ],
     ],
     'cache' => [
-        'ttl' => 86400, // 1 day
+        // Seconds an answer is kept, so that a retry of the same request is not paid for again.
+        'ttl' => 600,
     ],
 ];

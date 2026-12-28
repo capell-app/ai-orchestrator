@@ -7,12 +7,15 @@ namespace Capell\AIOrchestrator\Support\Ai;
 use Closure;
 use Illuminate\Support\Facades\Cache;
 
+/**
+ * Takes plain values and arrays of them only: Laravel's default cache setting cannot read an object back.
+ */
 class AIGenerationCache
 {
     public function __construct(private readonly string $driver, private readonly int $ttl) {}
 
     /**
-     * @template TCacheValue
+     * @template TCacheValue of array<array-key, mixed>|scalar|null
      *
      * @param  Closure(): TCacheValue  $callback
      * @return TCacheValue
@@ -27,6 +30,7 @@ class AIGenerationCache
         return Cache::driver($this->driver)->get($key, $default);
     }
 
+    /** @param  array<array-key, mixed>|scalar|null  $value */
     public function put(string $key, mixed $value, ?int $ttl = null): void
     {
         Cache::driver($this->driver)->put($key, $value, $ttl ?? $this->ttl);
@@ -65,6 +69,6 @@ class AIGenerationCache
             ksort($value);
         }
 
-        return array_map(fn (mixed $item): mixed => $this->normalizeForHash($item), $value);
+        return array_map($this->normalizeForHash(...), $value);
     }
 }

@@ -10,7 +10,7 @@ Its marketplace diagram is explicitly labelled as illustrative Beta contract art
 
 ## Where to review it
 
-Go to **Settings > Extensions > AI Orchestrator** to open the **AI Orchestrator Capability Catalogue**. This is a review screen, not a content-generation tool: it lists the AI modules and capabilities currently registered by installed packages, together with each capability's approval level, required ability, and underlying action.
+Go to **Settings > AI Orchestrator** to open the **AI Orchestrator Capability Catalogue**. This is a review screen, not a content-generation tool: it lists the AI modules and capabilities currently registered by installed packages, together with each capability's approval level, required ability, and underlying action.
 
 Use it when an AI feature is unexpectedly unavailable, when checking what an installed package contributes, or when your developer is reviewing permissions and approval boundaries. It does not run a capability, change its approval level, or approve generated content.
 
@@ -18,7 +18,7 @@ Use it when an AI feature is unexpectedly unavailable, when checking what an ins
 
 Open the **AI usage** tab beside the catalogue to see estimated spend for the month by AI task, person and site. People need the AI usage permission to see it.
 
-Set the limits on the AI settings screen: open Extensions, find AI Orchestrator and choose Manage, then Settings. The monthly budget covers every site and the daily limit applies to each person, both in the currency your developer configured. Zero means no limit, and a new site starts with no limits. The warning percentage and email address control the one email sent each month. Turn off the hard stop to keep the warning and the usage page without blocking requests.
+Set the limits on the AI settings screen: open Extensions, find AI Orchestrator and choose Manage, then Settings. The monthly budget covers every site and the daily limit applies to each person, both in the currency your developer configured. Zero means no limit. When you type a site's first key on that screen, the monthly budget is filled in as 10, and you can change it before you save. A key set in the server's configuration fills in nothing, so set the limit yourself. The assistant in the page editor stays hidden until there is a monthly budget, and the settings screen says so. The warning percentage and email address control the one email sent each month. Turn off the hard stop to keep the warning and the usage page without blocking requests.
 
 - Every request a Capell package sends to your AI provider is checked, including images.
 - Costs are estimates from the text each request used and a price list in the configuration, so they can differ from your provider's invoice. Images are checked against the limits but are not priced.

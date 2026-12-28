@@ -31,5 +31,6 @@ class AiAssistantGenerationData extends Data
         public ?int $contentTargetLength = null,
         public bool $metaIncludeCurrent = false,
         public ?Authenticatable $actor = null,
+        public ?string $askId = null,
     ) {}
 }

@@ -2,10 +2,12 @@
 
 declare(strict_types=1);
 
+use Capell\AIOrchestrator\Enums\AiGenerationRequestStatus;
 use Capell\AIOrchestrator\Jobs\RunAiAssistantGenerationJob;
 use Capell\AIOrchestrator\Models\AIGenerationHistory;
 use Capell\AIOrchestrator\Models\AiGenerationRequest;
 use Capell\AIOrchestrator\Support\Admin\AiAssistantPageResourceExtender;
+use Capell\AIOrchestrator\Support\Ai\AIGenerationCache;
 use Capell\AIOrchestrator\Support\Ai\AiResponse;
 use Capell\AIOrchestrator\Support\Ai\PrismProvider;
 use Capell\AIOrchestrator\Tests\Fixtures\AiAssistantFormHost;
@@ -15,14 +17,26 @@ use Capell\Core\Models\AiProvenance;
 use Capell\Core\Models\ContentLock;
 use Capell\Core\Models\Page;
 use Capell\Tests\Fixtures\Models\User;
+use Capell\Tests\Support\Concerns\CreatesAdminUser;
+use Capell\Tests\Support\LaravelDefaultCache;
 use Capell\Tests\Support\SchemaStateHarness;
+use Filament\Actions\Action;
 use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Textarea;
+use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\Wizard;
 use Filament\Schemas\Components\Wizard\Step;
 use Filament\Schemas\Schema;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Queue;
+use Prism\Prism\Enums\FinishReason;
+use Prism\Prism\Facades\Prism;
+use Prism\Prism\Text\Response as PrismTextResponse;
+use Prism\Prism\ValueObjects\Meta;
+use Prism\Prism\ValueObjects\Usage;
+
+uses(CreatesAdminUser::class);
 
 beforeEach(function (): void {
     Queue::fake();
@@ -92,7 +106,29 @@ function generateAiAssistantPayload(array $inputs, SchemaStateHarness $livewire)
  */
 function aiAssistantReviewComponents(array $generated): array
 {
-    return aiAssistantStep(new SchemaStateHarness, ['generated' => $generated], 2)->getChildSchema()?->getComponents(withHidden: true) ?? [];
+    return aiAssistantStep(new SchemaStateHarness, ['generated' => $generated], 2)->getChildSchema()?->getComponents() ?? [];
+}
+
+/**
+ * @param  array<string, mixed>  $data
+ * @return array<string, mixed>
+ */
+function changedState(array $data, string $path, string $value): array
+{
+    Arr::set($data, $path, $value);
+
+    return $data;
+}
+
+/** Presses the button under the suggestions. */
+function aiAssistantSuggestAgain(SchemaStateHarness $livewire): void
+{
+    $components = aiAssistantStep($livewire, [], 2)->getChildSchema()?->getComponents() ?? [];
+    $buttons = array_find($components, static fn (mixed $component): bool => $component instanceof Actions);
+    throw_unless($buttons instanceof Actions, RuntimeException::class, 'The button is not shown.');
+    $button = $buttons->getChildSchema()?->getComponents()[0] ?? null;
+    throw_unless($button instanceof Action, RuntimeException::class);
+    $button->call();
 }
 
 /** @param array<string, mixed> $data */
@@ -121,6 +157,7 @@ function applyFormTranslations(): array
 }
 
 it('queues the selected capability and returns the completed result on the next review attempt', function (): void {
+    $this->actingAsAdmin();
     $livewire = stubApplyLivewire(['translations' => applyFormTranslations()]);
 
     $generated = generateAiAssistantPayload([
@@ -150,6 +187,57 @@ it('queues the selected capability and returns the completed result on the next 
     expect(AIGenerationHistory::query()->count())->toBe(1);
 });
 
+it('keeps the suggestions until somebody asks for others or the text of the page changes', function (): void {
+    $this->actingAsAdmin();
+    LaravelDefaultCache::use();
+    app()->instance('prism', new \Prism\Prism\Prism);
+    app()->instance(PrismProvider::class, new PrismProvider(['model' => 'gpt-4o-mini', 'max_retries' => 1], new AIGenerationCache('array', 120)));
+
+    $answer = static fn (string $text): PrismTextResponse => new PrismTextResponse(steps: collect(), text: $text, finishReason: FinishReason::Stop, toolCalls: [], toolResults: [], usage: new Usage(3, 2), meta: new Meta('answer', 'gpt-4o-mini'), messages: collect());
+    $fake = Prism::fake([$answer('- First title'), $answer('<p>First body</p>'), $answer('- First meta'), $answer('- Second title'), $answer('<p>Second body</p>'), $answer('- Second meta')]);
+    $livewire = stubApplyLivewire(['translations' => applyFormTranslations()]);
+    $ask = static fn (): array => generateAiAssistantPayload(['fields' => ['title', 'content', 'meta'], 'targetLanguageId' => 2, 'keywords' => 'seo, marketing'], $livewire);
+    $work = static function (): void {
+        $requestId = AiGenerationRequest::query()->sole()->getKey();
+        throw_unless(is_int($requestId), RuntimeException::class, 'Expected an integer generation request key.');
+        new RunAiAssistantGenerationJob($requestId)->handle();
+    };
+
+    expect($ask())->toBe([]);
+    $work();
+    expect($ask())->toMatchArray(['title' => ['First title'], 'content' => '<p>First body</p>', 'meta' => ['First meta']])
+        // Back and Next, with words of the person's own in the box.
+        ->and(data_get($livewire->data, 'apply.content'))->toBe('<p>First body</p>');
+    $livewire->data = changedState($livewire->data, 'apply.content', '<p>First body, better</p>');
+    expect($ask())->toMatchArray(['title' => ['First title']])
+        ->and(data_get($livewire->data, 'apply.content'))->toBe('<p>First body, better</p>');
+    // The panel closed and opened again.
+    $livewire->data = Arr::except($livewire->data, ['generated', 'apply']);
+    expect($ask())->toMatchArray(['title' => ['First title'], 'content' => '<p>First body</p>', 'meta' => ['First meta']]);
+    $fake->assertCallCount(3);
+
+    aiAssistantSuggestAgain($livewire);
+    expect($livewire->data['generated'])->toBe([]);
+    $work();
+    expect($ask())->toMatchArray(['title' => ['Second title'], 'content' => '<p>Second body</p>', 'meta' => ['Second meta']]);
+    $fake->assertCallCount(6);
+
+    $livewire->data = changedState($livewire->data, 'translations.uuid-fr.content', 'Another FR body');
+    expect($ask())->toBe([]);
+});
+
+it('asks again when the service gave nothing to keep', function (): void {
+    $this->actingAsAdmin();
+    $livewire = stubApplyLivewire(['translations' => applyFormTranslations()]);
+    $ask = static fn (): array => generateAiAssistantPayload(['fields' => ['title'], 'targetLanguageId' => 2, 'keywords' => ''], $livewire);
+    $ask();
+    AiGenerationRequest::query()->sole()->update(['status' => AiGenerationRequestStatus::Completed, 'generated' => ['title' => []], 'failures' => ['title' => 'The service is busy.']]);
+
+    $ask();
+    $ask();
+    Queue::assertPushed(RunAiAssistantGenerationJob::class, 2);
+});
+
 it('builds review components for title, content, and meta suggestions', function (): void {
     $components = aiAssistantReviewComponents([
         'title' => ['Title A', 'Title B'],
@@ -157,7 +245,8 @@ it('builds review components for title, content, and meta suggestions', function
         'meta' => ['Meta A'],
     ]);
 
-    expect($components)->toHaveCount(3);
+    expect($components)->toHaveCount(4)
+        ->and($components[3] ?? null)->toBeInstanceOf(Actions::class);
 
     $title = $components[0] ?? null;
     $content = $components[1] ?? null;
@@ -239,9 +328,10 @@ function applyAiAssistantSelectionsToPage(Page $page, array $data): AiAssistantF
 it('records each applied field as unreviewed AI content, so the page cannot publish until a person reviews it', function (): void {
     config()->set('capell-ai-orchestrator.prism.provider', 'openai');
     config()->set('capell-ai-orchestrator.prism.model', 'gpt-4o-mini');
+
     $editor = User::factory()->create();
-    $this->actingAs($editor);
     $page = Page::factory()->create();
+    $this->actingAs($editor);
 
     expect(HasUnreviewedAiContentAction::run($page))->toBeFalse();
 
@@ -283,8 +373,8 @@ it('records nothing when no assistant output reached the page', function (): voi
 it('applies nothing and records no provenance when another editor holds the page lock', function (): void {
     $editor = User::factory()->create();
     $other = User::factory()->create();
-    $this->actingAs($editor);
     $page = Page::factory()->create();
+    $this->actingAs($editor);
     ContentLock::query()->create([
         'user_id' => $other->getKey(),
         'model_type' => $page->getMorphClass(),
@@ -305,8 +395,8 @@ it('applies nothing and records no provenance when another editor holds the page
 
 it('applies the output when the editor holds the lock themselves', function (): void {
     $editor = User::factory()->create();
-    $this->actingAs($editor);
     $page = Page::factory()->create();
+    $this->actingAs($editor);
     ContentLock::query()->create([
         'user_id' => $editor->getKey(),
         'model_type' => $page->getMorphClass(),

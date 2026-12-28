@@ -13,7 +13,8 @@ class LogAiGeneration
     {
         Log::info('AI generation completed', [
             'action' => $event->actionClass,
-            'result_preview' => is_string($event->result) ? mb_substr($event->result, 0, 120) : 'non-string',
+            // Never the text itself: it can hold real email addresses and phone numbers.
+            'characters' => is_string($event->result) ? mb_strlen($event->result) : null,
         ]);
     }
 }

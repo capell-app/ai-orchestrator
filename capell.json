@@ -116,7 +116,10 @@
         "restoreMetadata": "media-ai:restore-metadata"
     },
     "settings": ["Capell\\AIOrchestrator\\Settings\\AIOrchestratorSettings"],
-    "permissions": ["View:AiUsagePage"],
+    "permissions": [
+        "View:AIOrchestratorCapabilityCatalogPage",
+        "View:AiUsagePage"
+    ],
     "capabilities": [
         "ai-orchestrator",
         "ai-orchestrator-admin",
@@ -154,9 +157,13 @@
             ],
             "hashedTokenFields": [],
             "redactedOutputClasses": [
+                "Capell\\AIOrchestrator\\Actions\\PageQuestions\\AnswerPageQuestionAction",
                 "Capell\\AIOrchestrator\\Actions\\ResolveAIOrchestratorRuntimeSettingsAction",
                 "Capell\\AIOrchestrator\\Filament\\Settings\\AIOrchestratorSettingsSchema",
+                "Capell\\AIOrchestrator\\Support\\Ai\\OutboundPrompt",
                 "Capell\\AIOrchestrator\\Support\\Ai\\PrismProvider",
+                "Capell\\AIOrchestrator\\Support\\Ai\\Redaction\\Placeholder",
+                "Capell\\AIOrchestrator\\Support\\Ai\\Redaction\\ReadableText",
                 "Capell\\AIOrchestrator\\Support\\Ai\\Redaction\\RedactionResultData",
                 "Capell\\AIOrchestrator\\Support\\Ai\\Redaction\\RegexPromptRedactor"
             ],
@@ -179,7 +186,10 @@
         },
         "adminSurface": {
             "authorization": "permissions",
-            "permissions": ["View:AiUsagePage"]
+            "permissions": [
+                "View:AIOrchestratorCapabilityCatalogPage",
+                "View:AiUsagePage"
+            ]
         }
     },
     "performance": {

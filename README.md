@@ -8,11 +8,11 @@ AI Orchestrator is the shared setup behind that button. An administrator picks t
 
 You can set one monthly budget that covers every site and a daily limit for each person. Once either is used up, further AI requests stop, and one email a month warns you before that. An AI usage page shows where the money went. All figures are estimates.
 
-You need your own account with an AI service, or a self-hosted Ollama, and the site's background processing has to be running. By default, emails and phone numbers are swapped for placeholders before text is sent, but names and addresses are not. What comes back is a set of title and description options to choose from and a content draft to edit, in the language version the editor picked.
+You need your own account with an AI service, or a self-hosted Ollama, and the site's background processing has to be running. By default, emails and phone numbers are swapped for placeholders before text is sent and put back afterwards, but names and addresses are not. What comes back is a set of title and description options to choose from and a content draft to edit, in the language version the editor picked.
 
 - **Price and availability:** Check current availability and price on the [Capell Marketplace listing](https://capell.app/marketplace/extensions/ai-orchestrator).
 - **Licence:** Published under MIT in `composer.json`.
-- **Requires:** `PHP ^8.4`, `capell-app/admin ^1.0.78`, `capell-app/core ^1.0.92`, `filament/filament ^5.12.1`, `laravel/framework ^12.61.1|^13.12.0`, `lorisleiva/laravel-actions ^2.8`, `prism-php/prism ^0.100`, `ramsey/uuid ^4.7`, `spatie/laravel-data ^4.5`, `spatie/laravel-package-tools ^1.14.1`.
+- **Requires:** `PHP ^8.4`, `capell-app/admin ^1.0.100`, `capell-app/core ^1.0.100`, `filament/filament ^5.12.1`, `laravel/framework ^12.61.1|^13.12.0`, `lorisleiva/laravel-actions ^2.8`, `opis/json-schema ^2.4.1`, `prism-php/prism ^0.100`, `ramsey/uuid ^4.7`, `spatie/laravel-data ^4.5`, `spatie/laravel-package-tools ^1.14.1`.
 - **Install:** `composer require capell-app/ai-orchestrator`.
 
 ## Quick Start
@@ -32,7 +32,7 @@ Packages implement AIOrchestratorModule and register typed capabilities, while R
 
 ## Limits And Pitfalls
 
-- Install the required Capell packages at the versions in `composer.json`: `capell-app/admin ^1.0.78`, `capell-app/core ^1.0.92`.
+- Install the required Capell packages at the versions in `composer.json`: `capell-app/admin ^1.0.100`, `capell-app/core ^1.0.100`.
 - Run migrations before opening package resources or public routes.
 - Keep the host Laravel scheduler running so package-registered schedules can execute: `capell:ai-orchestrator:prune-generation-payloads (daily; package registered)`.
 
@@ -47,12 +47,12 @@ Packages implement AIOrchestratorModule and register typed capabilities, while R
 - Required packages: `capell-app/admin`, `capell-app/core`.
 - Admin navigation: declares `admin-page: AiOrchestratorAdminPageContribution`, `admin-page: AiSpendCapsAdminPageContribution`; each Filament page or resource controls its own navigation visibility.
 - Admin/editor extensions: `configurator: MediaAIEditActionContribution`.
-- Permissions: `View:AiUsagePage`.
+- Permissions: `View:AIOrchestratorCapabilityCatalogPage`, `View:AiUsagePage`.
 - Public routes: none declared.
 - Database changes: package migrations are declared.
 - Config: `config/capell-ai-orchestrator.php`, `config/capell-ai-spend-caps.php`, `config/capell-media-ai.php`.
 - Settings: `Capell\AIOrchestrator\Settings\AIOrchestratorSettings`.
-- Queues or schedules: scheduled commands `capell:ai-orchestrator:prune-generation-payloads (daily; package registered)`; queue jobs `RunAiAssistantGenerationJob`.
+- Queues or schedules: scheduled commands `capell:ai-orchestrator:prune-generation-payloads (daily; package registered)`; queue jobs `AnswerPageQuestionJob`, `RunAiAssistantGenerationJob`.
 - Cache tags: none declared.
 - Commands: `capell:ai-orchestrator:prune-generation-payloads`, `media-ai:doctor-batch`, `media-ai:restore-metadata`.
 

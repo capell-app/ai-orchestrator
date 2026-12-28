@@ -18,6 +18,7 @@ use Capell\AIOrchestrator\Enums\Ai\ManagedProviderClaimStatus;
 use Capell\AIOrchestrator\Enums\Ai\ProviderAttemptOutcome;
 use Capell\AIOrchestrator\Enums\Ai\RetryClassification;
 use Capell\AIOrchestrator\Exceptions\AiContractRefusedException;
+use Capell\AIOrchestrator\Exceptions\AiPromptTooLongException;
 use Capell\AIOrchestrator\Exceptions\AiProviderOutputTruncatedException;
 use Capell\AIOrchestrator\Exceptions\ManagedProviderDispatchInterruptedException;
 use Capell\AIOrchestrator\Exceptions\ManagedProviderPersistenceException;
@@ -25,7 +26,6 @@ use Capell\AIOrchestrator\Exceptions\ManagedProviderResultCommittedException;
 use Capell\AIOrchestrator\Exceptions\OpenAICircuitBreakerOpenException;
 use Capell\AIOrchestrator\Models\AIGenerationHistory;
 use Capell\AIOrchestrator\Support\Ai\Redaction\PromptRedactor;
-use Capell\AIOrchestrator\Support\Ai\Redaction\RedactionResultData;
 use Capell\AIOrchestrator\Support\Ai\Redaction\RegexPromptRedactor;
 use Carbon\CarbonImmutable;
 use Closure;
@@ -35,12 +35,17 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Sleep;
+use Illuminate\Support\Str;
+use JsonException;
 use LogicException;
+use Opis\JsonSchema\CompliantValidator;
+use Opis\JsonSchema\Exceptions\SchemaException;
 use Prism\Prism\Enums\FinishReason;
 use Prism\Prism\Enums\Provider;
 use Prism\Prism\Exceptions\PrismException;
 use Prism\Prism\Exceptions\PrismProviderOverloadedException;
 use Prism\Prism\Exceptions\PrismRateLimitedException;
+use Prism\Prism\Exceptions\PrismStructuredDecodingException;
 use Prism\Prism\Facades\Prism;
 use Prism\Prism\Schema\RawSchema;
 use Prism\Prism\Structured\Response as PrismStructuredResponse;
@@ -56,6 +61,10 @@ class PrismProvider
     private const int CIRCUIT_TIMEOUT = 300;
 
     private const string MANAGED_USAGE_ACTION = 'managed_generation';
+
+    private const string CUT_OFF_USAGE_ACTION = 'cut_off_generation';
+
+    private const string LOST_USAGE_ACTION = 'lost_generation';
 
     protected int $maxRetries;
 
@@ -84,6 +93,10 @@ class PrismProvider
     }
 
     /**
+     * A complete answer is stored, and the same request gets it again. Pass `ask_id`, new for each time a person
+     * asks, to be given a new answer instead: only a retry with that same id is answered from the store. With
+     * `keep_answer` set to false nothing is stored, and `max_attempts` asks fewer times than the configuration allows.
+     *
      * @param  array<array-key, mixed>  $params
      */
     public function chat(array $params): AiResponse
@@ -123,8 +136,7 @@ class PrismProvider
                 throw new AiContractRefusedException(ContractRefusal::AllowanceExceeded, 'The requested output-token maximum exceeds the authorization.');
             }
 
-            [$systemPrompt, $userPrompt] = $this->promptsFrom($params['messages'] ?? []);
-            if ((int) ceil(mb_strlen($systemPrompt . $userPrompt) / 4) > $authorization->allowance->inputTokens) {
+            if ((int) ceil(OutboundPrompt::fromMessages($params['messages'] ?? [])->length() / 4) > $authorization->allowance->inputTokens) {
                 throw new AiContractRefusedException(ContractRefusal::AllowanceExceeded, 'The conservative input-token estimate exceeds the authorization.');
             }
         } catch (AiContractRefusedException $aiContractRefusedException) {
@@ -156,18 +168,23 @@ class PrismProvider
     /** @param array<array-key, mixed> $params */
     public function managedRequestDigest(array $params): string
     {
-        [$systemPrompt, $userPrompt, $redaction] = $this->outboundPrompts($params);
+        $prompt = $this->outboundPrompt($params);
         $identity = [
             'max_tokens' => isset($params['max_tokens']) ? $this->intFrom($params['max_tokens']) : $this->intConfig('max_tokens', 512),
             'model' => $this->scalarString($params['model'] ?? $this->config['model'] ?? 'gpt-4o'),
             'provider' => $this->scalarString($this->config['provider'] ?? 'openai'),
             'site_id' => $this->positiveIntOrNull($params['site_id'] ?? null),
-            'system_prompt' => $systemPrompt,
+            'system_prompt' => $prompt->system,
             'temperature' => isset($params['temperature']) ? $this->floatFrom($params['temperature']) : 0.7,
-            'user_prompt' => $userPrompt,
+            'user_prompt' => $prompt->user,
             // Two inputs that differ only in masked values must not share an authorisation.
-            'redaction' => $redaction instanceof RedactionResultData ? hash('sha256', json_encode($redaction->replacements, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)) : null,
+            'redaction' => $prompt->redactionDigest(),
         ];
+        // Added only to a conversation, so digests issued for a single prompt stay valid.
+        if ($prompt->conversation !== []) {
+            $identity['conversation'] = $prompt->conversation;
+        }
+
         $userId = $this->providerCallUserId($params);
         if ($userId !== null) {
             $identity['user_id'] = $userId;
@@ -216,6 +233,35 @@ class PrismProvider
     public function canCallInThisContext(): bool
     {
         return ($this->config['require_queue_for_web'] ?? false) !== true || app()->runningInConsole();
+    }
+
+    /** Whether email addresses and phone numbers are hidden from the provider in what is sent for this site. */
+    public function hidesContactDetails(?int $siteId): bool
+    {
+        return $this->shouldRedact(['site_id' => $siteId]);
+    }
+
+    /** The name of the service that text is sent to, as people know it. */
+    public function serviceName(): string
+    {
+        return match ($this->resolveProvider($this->scalarString($this->config['provider'] ?? 'openai'))) {
+            Provider::Anthropic => 'Anthropic',
+            Provider::Gemini => 'Google Gemini',
+            Provider::Ollama => 'Ollama',
+            default => 'OpenAI',
+        };
+    }
+
+    /** Whether a call failed because the service does not accept the API key. */
+    public function refusedTheKey(Throwable $exception): bool
+    {
+        for ($cause = $exception; $cause instanceof Throwable; $cause = $cause->getPrevious()) {
+            if ($cause instanceof RequestException && in_array($cause->response->status(), [401, 403], true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function handles(): string
@@ -335,7 +381,7 @@ class PrismProvider
         array $attempts,
         ManagedProviderCallRepository $repository,
     ): ProviderExecutionResultData {
-        [$systemPrompt, $userMessage, $redaction] = $this->outboundPrompts($params);
+        $prompt = $this->outboundPrompt($params);
         $model = $this->scalarString($params['model'] ?? $this->config['model'] ?? 'gpt-4o');
         $this->assertModelAllowed($model);
         $providerName = $this->scalarString($this->config['provider'] ?? 'openai');
@@ -378,7 +424,7 @@ class PrismProvider
                     }
                 }
 
-                $response = $this->sendPrism($providerName, $model, $systemPrompt, $userMessage, $maxTokens, $temperature, $authorization->providerHeaderIdentity()->value, $responseSchema);
+                $response = $this->sendPrism($providerName, $model, $prompt, $maxTokens, $temperature, $authorization->providerHeaderIdentity()->value, $responseSchema);
                 $usageValue = $this->usageFromResponse($response);
                 if ($usageValue === null) {
                     $attemptEvidence = new ProviderAttemptEvidenceData($authorization->providerCallIdempotencyKey, $attemptNumber, ProviderAttemptOutcome::InvalidUsage, RetryClassification::Terminal, null, ContractRefusal::MissingUsage->value);
@@ -392,7 +438,7 @@ class PrismProvider
                 $attemptEvidence = new ProviderAttemptEvidenceData($authorization->providerCallIdempotencyKey, $attemptNumber, ProviderAttemptOutcome::Reported, RetryClassification::NotApplicable, $usage, null);
                 $attempts = $this->replaceLastAttempt($attempts, $attemptEvidence);
                 $this->resolveManagedAttempt($repository, $authorization, $leaseToken, $attemptEvidence, $leaseSeconds);
-                $this->recordManagedUsage($usage, $params);
+                $this->recordUsage(self::MANAGED_USAGE_ACTION, $usage->modelIdentity, $usage->inputTokens, $usage->outputTokens, $params);
 
                 try {
                     $usage->assertWithin($authorization);
@@ -405,7 +451,7 @@ class PrismProvider
                 }
 
                 try {
-                    $validatedOutput = $outputValidator->validate($validatedOutputIdentity, $this->restoredOutput($response->text, $redaction));
+                    $validatedOutput = $outputValidator->validate($validatedOutputIdentity, $prompt->restore($response->text));
                 } catch (Throwable) {
                     return $this->persistManagedResult($repository, $authorization, $leaseToken, new ProviderExecutionResultData($authorization->providerCallIdempotencyKey, ExecutionValidity::Invalid, null, null, RetryClassification::Terminal, ContractRefusal::InvalidOutput, ContractRefusal::InvalidOutput->value, null, null, false, $attempts), $recoverySeconds);
                 }
@@ -434,6 +480,12 @@ class PrismProvider
                     throw $exception;
                 }
 
+                if ($this->isCutOff($exception)) {
+                    $this->recordUsage(self::MANAGED_USAGE_ACTION, $model, $this->estimatedPromptTokens($prompt, $responseSchema), $maxTokens, $params, $this->cutOffDetails());
+                } elseif ($this->isChargedWithoutAnswer($exception)) {
+                    $this->recordUsage(self::MANAGED_USAGE_ACTION, $model, $this->estimatedPromptTokens($prompt, $responseSchema), $maxTokens, $params, ['failed' => true]);
+                }
+
                 $attemptEvidence = new ProviderAttemptEvidenceData($authorization->providerCallIdempotencyKey, $attemptNumber, ProviderAttemptOutcome::OutcomeUnknown, RetryClassification::Terminal, null, $this->errorCode($exception));
                 $attempts = $this->replaceLastAttempt($attempts, $attemptEvidence);
                 $this->resolveManagedAttempt($repository, $authorization, $leaseToken, $attemptEvidence, $leaseSeconds);
@@ -448,24 +500,66 @@ class PrismProvider
     }
 
     /**
-     * Adds a managed call's tokens to the generation history, which usage limits and reports
-     * total up. Recorded as soon as the provider reports them, because rejected output has
-     * used them too. Callers of authorizedChat() must not record the same call again.
+     * Adds a call's tokens to the generation history, which usage limits and reports total up. A managed call is
+     * recorded as soon as the provider reports its tokens, because rejected output has used them too. Callers of
+     * authorizedChat() must not record the same call again.
      *
      * @param  array<array-key, mixed>  $params
+     * @param  array<string, mixed>  $details
      */
-    private function recordManagedUsage(MeasuredUsageData $usage, array $params): void
+    private function recordUsage(string $action, string $model, int $promptTokens, int $completionTokens, array $params, array $details = []): void
     {
         // The provider has already answered, so a failed write is reported rather than thrown.
         rescue(fn (): AIGenerationHistory => RecordAiGenerationAction::run([
-            'action' => self::MANAGED_USAGE_ACTION,
-            'model' => $usage->modelIdentity,
+            'action' => $action,
+            'model' => $model,
             'site_id' => $this->positiveIntOrNull($params['site_id'] ?? null),
             'created_by_user_id' => $this->positiveIntOrNull($this->providerCallUserId($params)),
-            'prompt_tokens' => $usage->inputTokens,
-            'completion_tokens' => $usage->outputTokens,
-            'total_tokens' => $usage->inputTokens + $usage->outputTokens,
+            'prompt_tokens' => $promptTokens,
+            'completion_tokens' => $completionTokens,
+            'total_tokens' => $promptTokens + $completionTokens,
+            ...$details,
         ]));
+    }
+
+    /**
+     * Prism throws for an answer from OpenAI that reached the length limit, and for a structured one from a Gemini model
+     * that used up its tokens thinking. It gives every other cut-off answer back. Nothing but the message tells these
+     * exceptions apart.
+     */
+    private function isCutOff(Throwable $exception): bool
+    {
+        return $exception instanceof PrismException
+            && Str::contains($exception->getMessage(), ['max tokens exceeded', 'Gemini hit token limit']);
+    }
+
+    /**
+     * Whether the provider worked on the request although no answer can be used: it wrote broken JSON, refused, was
+     * stopped by its own filter, or took longer than we wait. A connection that never came about is free.
+     */
+    private function isChargedWithoutAnswer(Throwable $exception): bool
+    {
+        return $exception instanceof PrismStructuredDecodingException
+            || ($exception instanceof PrismException && Str::contains($exception->getMessage(), ['OpenAI Refusal:', 'unhandled finish reason', 'unknown finish reason']))
+            || ($exception instanceof ConnectionException && Str::contains($exception->getMessage(), 'Operation timed out'));
+    }
+
+    /**
+     * About four characters to a token. The answer needs no estimate: it was charged up to the limit it reached.
+     *
+     * @param  array<string, mixed>|null  $responseSchema
+     */
+    private function estimatedPromptTokens(OutboundPrompt $prompt, ?array $responseSchema): int
+    {
+        $schemaLength = $responseSchema === null ? 0 : mb_strlen(json_encode($responseSchema, JSON_THROW_ON_ERROR));
+
+        return (int) ceil(($prompt->length() + $schemaLength) / 4);
+    }
+
+    /** @return array{failed: true, error_message: string} */
+    private function cutOffDetails(): array
+    {
+        return ['failed' => true, 'error_message' => (string) __('capell-ai-orchestrator::package.answer_cut_off')];
     }
 
     private function persistManagedResult(ManagedProviderCallRepository $repository, ProviderCallAuthorizationData $authorization, string $leaseToken, ProviderExecutionResultData $result, int $recoverySeconds): ProviderExecutionResultData
@@ -554,7 +648,7 @@ class PrismProvider
             throw new LogicException('AI provider calls must be executed by a queued worker.');
         }
 
-        [$systemPrompt, $userMessage, $redaction] = $this->outboundPrompts($params);
+        $prompt = $this->outboundPrompt($params);
 
         $model = $this->scalarString($params['model'] ?? $this->config['model'] ?? 'gpt-4o');
         $this->assertModelAllowed($model);
@@ -566,26 +660,32 @@ class PrismProvider
         $requestIdentity = [
             'provider' => $providerName,
             'model' => $model,
-            'system_prompt' => $systemPrompt,
-            'user_prompt' => $userMessage,
+            'system_prompt' => $prompt->system,
+            'user_prompt' => $prompt->user,
+            'conversation' => $prompt->conversation,
             'max_tokens' => $maxTokens,
             'temperature' => $temperature,
             'site_id' => $siteId,
-            'redaction' => $redaction instanceof RedactionResultData ? hash('sha256', json_encode($redaction->replacements, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)) : null,
+            'redaction' => $prompt->redactionDigest(),
         ];
         $responseSchema = $this->responseSchema($params);
         if ($responseSchema !== null) {
             $requestIdentity['response_schema'] = $this->schemaDigest($responseSchema);
         }
 
-        $cacheKey = $this->generationCache?->keyForRequest($requestIdentity);
+        $cacheKey = ($params['keep_answer'] ?? true) === false ? null : $this->generationCache?->keyForRequest($requestIdentity);
+
+        $askId = $this->scalarString($params['ask_id'] ?? null);
 
         if ($cacheKey !== null) {
-            $cachedResponse = $this->generationCache->get($cacheKey);
+            $cached = $this->generationCache->get($cacheKey);
+            $cachedResponse = $askId === '' || (is_array($cached) && ($cached['ask_id'] ?? null) === $askId)
+                ? AiResponse::fromCacheArray($cached)
+                : null;
 
             if ($cachedResponse instanceof AiResponse) {
                 return new AiResponse(
-                    content: $this->restoredOutput($cachedResponse->content, $redaction),
+                    content: $prompt->restore($cachedResponse->content),
                     tokensUsed: 0,
                     model: $cachedResponse->model,
                     duration: 0.0,
@@ -598,9 +698,10 @@ class PrismProvider
         }
 
         $userId = $this->providerCallUserId($params) ?? Auth::id();
-        $idempotencySource = $this->scalarString($params['idempotency_key'] ?? $cacheKey ?? json_encode($requestIdentity));
+        $idempotencySource = $this->scalarString($params['idempotency_key'] ?? $cacheKey ?? json_encode($requestIdentity)) . ($askId === '' ? '' : '|' . $askId);
         $idempotencyKey = hash('sha256', $idempotencySource);
         $startTime = microtime(true);
+        $mostAttempts = min($this->maxRetries, $this->positiveIntOrNull($params['max_attempts'] ?? null) ?? $this->maxRetries);
 
         for ($attempt = 1; ; $attempt++) {
             AssertProviderCallAllowedAction::run($model, $userId);
@@ -609,15 +710,27 @@ class PrismProvider
             }
 
             try {
-                $response = $this->sendPrism($providerName, $model, $systemPrompt, $userMessage, $maxTokens, $temperature, $idempotencyKey, $responseSchema);
+                $response = $this->sendPrism($providerName, $model, $prompt, $maxTokens, $temperature, $idempotencyKey, $responseSchema);
 
                 break;
             } catch (Throwable $e) {
+                if ($this->isCutOff($e)) {
+                    $this->recordUsage(self::CUT_OFF_USAGE_ACTION, $model, $this->estimatedPromptTokens($prompt, $responseSchema), $maxTokens, $params, $this->cutOffDetails());
+
+                    throw new AiProviderOutputTruncatedException($model, $e);
+                }
+
+                if ($this->isChargedWithoutAnswer($e)) {
+                    // Nobody says how long the lost answer was, so it counts as the longest one.
+                    $this->recordUsage(self::LOST_USAGE_ACTION, $model, $this->estimatedPromptTokens($prompt, $responseSchema), $maxTokens, $params, ['failed' => true]);
+                }
+
                 if (! $this->isRetryable($e)) {
                     Log::warning('AI API request rejected without retry', [
                         'provider' => $providerName,
                         'model' => $model,
-                        'error' => $e->getMessage(),
+                        // The message of this one holds the whole answer.
+                        'error' => $e instanceof PrismStructuredDecodingException ? $e::class : $e->getMessage(),
                     ]);
 
                     throw $e;
@@ -627,11 +740,11 @@ class PrismProvider
 
                 Log::warning('AI API attempt failed', [
                     'attempt' => $attempt,
-                    'max_retries' => $this->maxRetries,
+                    'max_retries' => $mostAttempts,
                     'error' => $e->getMessage(),
                 ]);
 
-                if ($attempt >= $this->maxRetries) {
+                if ($attempt >= $mostAttempts) {
                     throw $e;
                 }
 
@@ -642,6 +755,10 @@ class PrismProvider
         }
 
         if ($responseSchema !== null && $response->finishReason === FinishReason::Length) {
+            // The provider charges for a cut-off answer, and nobody gets a response to record it from.
+            $usage = $this->usageFromResponse($response);
+            $this->recordUsage(self::CUT_OFF_USAGE_ACTION, $model, $this->promptTokens($usage), $this->completionTokens($usage), $params, $this->cutOffDetails());
+
             // Not retryable: a second request would be cut off at the same limit.
             throw new AiProviderOutputTruncatedException($model);
         }
@@ -674,14 +791,12 @@ class PrismProvider
             ],
         );
 
-        if ($cacheKey !== null) {
+        if ($cacheKey !== null && $this->isComplete($response, $responseSchema)) {
             // The cache holds the raw provider text, never originals restored into it.
-            $this->generationCache->put($cacheKey, $aiResponse);
+            $this->generationCache->put($cacheKey, [...$aiResponse->toCacheArray(), 'ask_id' => $askId]);
         }
 
-        return $redaction instanceof RedactionResultData && ($this->config['restore_redacted_output'] ?? false) === true
-            ? new AiResponse($this->restoredOutput($aiResponse->content, $redaction), $aiResponse->tokensUsed, $aiResponse->model, $aiResponse->duration, $aiResponse->metadata)
-            : $aiResponse;
+        return new AiResponse($prompt->restore($aiResponse->content), $aiResponse->tokensUsed, $aiResponse->model, $aiResponse->duration, $aiResponse->metadata);
     }
 
     /**
@@ -704,6 +819,32 @@ class PrismProvider
         return $normalised;
     }
 
+    /**
+     * Whether an answer may be given to the next person who asks the same: the provider finished it by itself,
+     * and it has the shape that was asked for.
+     *
+     * @param  array<string, mixed>|null  $schema
+     */
+    private function isComplete(PrismTextResponse|PrismStructuredResponse $response, ?array $schema): bool
+    {
+        if ($response->finishReason !== FinishReason::Stop || trim($response->text) === '') {
+            return false;
+        }
+
+        if ($schema === null) {
+            return true;
+        }
+
+        try {
+            $rules = json_decode(json_encode($schema, JSON_THROW_ON_ERROR), flags: JSON_THROW_ON_ERROR);
+
+            return is_object($rules) && new CompliantValidator()->validate(json_decode($response->text, flags: JSON_THROW_ON_ERROR), $rules)->isValid();
+        } catch (JsonException|SchemaException) {
+            // Broken JSON, or a schema that cannot be checked: asking again is the safe side.
+            return false;
+        }
+    }
+
     /** @param array<string, mixed> $schema */
     private function schemaDigest(array $schema): string
     {
@@ -719,8 +860,7 @@ class PrismProvider
     private function sendPrism(
         string $providerName,
         string $model,
-        string $systemPrompt,
-        string $userMessage,
+        OutboundPrompt $prompt,
         int $maxTokens,
         float $temperature,
         string $idempotencyKey,
@@ -733,21 +873,23 @@ class PrismProvider
         ];
 
         if ($responseSchema === null) {
-            return Prism::text()
+            $request = Prism::text()
                 ->using($this->resolveProvider($providerName), $model, $this->providerConfigFor($providerName))
-                ->withSystemPrompt($systemPrompt)
-                ->withPrompt($userMessage)
+                ->withSystemPrompt($prompt->systemToSend());
+
+            return ($prompt->conversation === [] ? $request->withPrompt($prompt->user) : $request->withMessages($prompt->prismMessages()))
                 ->withMaxTokens($maxTokens)
                 ->usingTemperature($temperature)
                 ->withClientOptions($clientOptions)
                 ->asText();
         }
 
-        return Prism::structured()
+        $request = Prism::structured()
             ->using($this->resolveProvider($providerName), $model, $this->providerConfigFor($providerName))
             ->withSchema(new RawSchema('capell_response', $responseSchema))
-            ->withSystemPrompt($systemPrompt)
-            ->withPrompt($userMessage)
+            ->withSystemPrompt($prompt->systemToSend());
+
+        return ($prompt->conversation === [] ? $request->withPrompt($prompt->user) : $request->withMessages($prompt->prismMessages()))
             ->withMaxTokens($maxTokens)
             ->usingTemperature($temperature)
             ->withClientOptions($clientOptions)
@@ -789,33 +931,6 @@ class PrismProvider
         return is_numeric($value) && (int) $value > 0 ? (int) $value : null;
     }
 
-    /**
-     * @return array{string, string}
-     */
-    private function promptsFrom(mixed $messages): array
-    {
-        $systemPrompts = [];
-        $userMessages = [];
-
-        if (is_iterable($messages)) {
-            foreach ($messages as $message) {
-                if (! is_array($message)) {
-                    continue;
-                }
-
-                $content = $this->scalarString($message['content'] ?? '');
-
-                if (($message['role'] ?? null) === 'system') {
-                    $systemPrompts[] = $content;
-                } elseif (($message['role'] ?? null) === 'user') {
-                    $userMessages[] = $content;
-                }
-            }
-        }
-
-        return [implode("\n\n", $systemPrompts), implode("\n\n", $userMessages)];
-    }
-
     /** @param array<array-key, mixed> $params */
     private function providerCallUserId(array $params): int|string|null
     {
@@ -834,25 +949,27 @@ class PrismProvider
     }
 
     /**
-     * The prompts exactly as they leave this application: personal data masked, then bounded.
+     * The request exactly as it leaves this application: personal data masked, and refused when it is too long.
      * The masking happens here, the one place every provider call passes through.
      *
      * @param  array<array-key, mixed>  $params
-     * @return array{string, string, ?RedactionResultData}
      */
-    private function outboundPrompts(array $params): array
+    private function outboundPrompt(array $params): OutboundPrompt
     {
-        [$systemPrompt, $userPrompt] = $this->promptsFrom($params['messages'] ?? []);
-        $redaction = null;
+        $prompt = OutboundPrompt::fromMessages($params['messages'] ?? []);
 
         if ($this->shouldRedact($params)) {
-            $redaction = ($this->redactor ?? new RegexPromptRedactor)->redact($systemPrompt, $userPrompt);
-            [$systemPrompt, $userPrompt] = $redaction->texts;
+            $prompt = $prompt->redactedBy($this->redactor ?? new RegexPromptRedactor);
         }
 
-        [$systemPrompt, $userPrompt] = $this->boundPrompts($systemPrompt, $userPrompt);
+        $limit = max(1, $this->intConfig('max_prompt_chars', 60_000));
+        $length = $prompt->length();
 
-        return [$systemPrompt, $userPrompt, $redaction];
+        if ($length > $limit) {
+            throw new AiPromptTooLongException($length, $limit);
+        }
+
+        return $prompt;
     }
 
     /** @param array<array-key, mixed> $params */
@@ -866,39 +983,6 @@ class PrismProvider
         $disabledSites = $this->config['redaction_disabled_site_ids'] ?? [];
 
         return ! ($siteId !== null && is_array($disabledSites) && in_array($siteId, array_map(static fn (mixed $id): int => is_numeric($id) ? (int) $id : 0, $disabledSites), true));
-    }
-
-    private function restoredOutput(string $text, ?RedactionResultData $redaction): string
-    {
-        return $redaction instanceof RedactionResultData && ($this->config['restore_redacted_output'] ?? false) === true
-            ? $redaction->restore($text)
-            : $text;
-    }
-
-    /**
-     * @return array{string, string}
-     */
-    private function boundPrompts(string $systemPrompt, string $userPrompt): array
-    {
-        $maximumCharacters = max(1, $this->intConfig('max_prompt_chars', 32_000));
-
-        if (mb_strlen($systemPrompt . $userPrompt) <= $maximumCharacters) {
-            return [$systemPrompt, $userPrompt];
-        }
-
-        if ($systemPrompt === '') {
-            return ['', mb_substr($userPrompt, 0, $maximumCharacters)];
-        }
-
-        if ($userPrompt === '') {
-            return [mb_substr($systemPrompt, 0, $maximumCharacters), ''];
-        }
-
-        $systemBudget = max(1, (int) floor($maximumCharacters * 0.35));
-        $boundedSystemPrompt = mb_substr($systemPrompt, 0, $systemBudget);
-        $userBudget = max(0, $maximumCharacters - mb_strlen($boundedSystemPrompt));
-
-        return [$boundedSystemPrompt, mb_substr($userPrompt, 0, $userBudget)];
     }
 
     private function usageFromResponse(mixed $response): mixed

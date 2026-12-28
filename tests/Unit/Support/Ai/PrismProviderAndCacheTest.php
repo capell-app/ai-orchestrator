@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Capell\AIOrchestrator\Contracts\AIProviderCallGuard;
 use Capell\AIOrchestrator\Exceptions\AIOrchestratorPolicyGuardrailException;
+use Capell\AIOrchestrator\Exceptions\AiPromptTooLongException;
 use Capell\AIOrchestrator\Exceptions\OpenAICircuitBreakerOpenException;
 use Capell\AIOrchestrator\Support\Ai\AIGenerationCache;
 use Capell\AIOrchestrator\Support\Ai\AiResponse;
@@ -11,6 +12,7 @@ use Capell\AIOrchestrator\Support\Ai\Cache\RateLimitCache;
 use Capell\AIOrchestrator\Support\Ai\PrismProvider;
 use Capell\AIOrchestrator\Support\AIOrchestratorPolicyGuardrailRegistry;
 use Capell\Tests\Support\FailingPrismTransport;
+use Capell\Tests\Support\LaravelDefaultCache;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
@@ -24,6 +26,8 @@ use Prism\Prism\PrismManager;
 use Prism\Prism\Testing\PrismFake;
 use Prism\Prism\Text\Request as PrismTextRequest;
 use Prism\Prism\Text\Response as PrismTextResponse;
+use Prism\Prism\ValueObjects\Messages\AssistantMessage;
+use Prism\Prism\ValueObjects\Messages\UserMessage;
 use Prism\Prism\ValueObjects\Meta;
 use Prism\Prism\ValueObjects\Usage;
 
@@ -247,38 +251,64 @@ it('only retries transient provider failures', function (Throwable $exception, b
     'domain failure' => [new RuntimeException('invalid generated content'), false],
 ]);
 
-it('bounds prompt size before dispatch', function (): void {
+it('refuses a request that is too long instead of cutting it, and says so', function (): void {
     Cache::flush();
     app()->instance('prism', new \Prism\Prism\Prism);
-
     $fake = Prism::fake();
-    $provider = new PrismProvider([
-        'model' => 'gpt-4o-mini',
-        'max_retries' => 1,
-        'max_prompt_chars' => 32,
-    ]);
+    $provider = new PrismProvider(['max_retries' => 1, 'max_prompt_chars' => 1200]);
+    $messages = static fn (int $length): array => ['messages' => [
+        ['role' => 'system', 'content' => str_repeat('S', 200)],
+        ['role' => 'user', 'content' => str_repeat('U', $length)],
+    ]];
 
-    $provider->chat([
-        'messages' => [
-            ['role' => 'system', 'content' => str_repeat('S', 20)],
-            ['role' => 'user', 'content' => str_repeat('U', 40)],
-        ],
-    ]);
+    expect(fn (): AiResponse => $provider->chat($messages(1001)))
+        ->toThrow(AiPromptTooLongException::class, 'This is too long for AI: 1,201 characters with its instructions, and the limit is 1,200. Nothing was sent. Shorten the text and try again.');
+    $fake->assertCallCount(0);
+
+    $provider->chat($messages(1000));
+    $fake->assertCallCount(1);
+});
+
+it('sends the earlier answers of a conversation, in order and masked', function (): void {
+    Cache::flush();
+    app()->instance('prism', new \Prism\Prism\Prism);
+    $fake = Prism::fake([endedAiAnswer('Then call [phone-1]')]);
+    $provider = new PrismProvider(['model' => 'gpt-4o-mini', 'max_retries' => 1]);
+
+    $response = $provider->chat(['messages' => [
+        ['role' => 'system', 'content' => 'Be brief.'],
+        ['role' => 'user', 'content' => 'How do people reach us?'],
+        ['role' => 'assistant', 'content' => 'On +44 20 7946 0958'],
+        ['role' => 'user', 'content' => 'Say that again'],
+    ]]);
 
     $fake->assertRequest(function (array $requests): void {
         $request = $requests[0] ?? null;
+        throw_unless($request instanceof PrismTextRequest, RuntimeException::class, 'Expected a text request.');
+        $sent = array_map(static fn (object $message): array => [$message::class, $message instanceof UserMessage ? $message->text() : ($message instanceof AssistantMessage ? $message->content : '')], $request->messages());
 
-        expect($request)->toBeInstanceOf(PrismTextRequest::class);
-
-        if (! $request instanceof PrismTextRequest) {
-            return;
-        }
-
-        $systemPrompt = collect($request->systemPrompts())->pluck('content')->implode('');
-
-        expect(mb_strlen($systemPrompt . $request->prompt()))->toBeLessThanOrEqual(32)
-            ->and($request->prompt())->not->toBe(str_repeat('U', 40));
+        expect($sent)->toBe([
+            [UserMessage::class, 'How do people reach us?'],
+            [AssistantMessage::class, 'On [phone-1]'],
+            [UserMessage::class, 'Say that again'],
+        ])->and(collect($request->systemPrompts())->pluck('content')->implode(''))->toStartWith('Be brief.')->toContain('[phone-1]')->not->toContain('7946');
     });
+    expect($response->content)->toBe('Then call +44 20 7946 0958');
+});
+
+it('tells two conversations apart by their earlier answers', function (): void {
+    $provider = new PrismProvider(['model' => 'gpt-4o-mini']);
+    $digest = static fn (string $answer): string => $provider->managedRequestDigest(['messages' => [
+        ['role' => 'user', 'content' => 'Hello'],
+        ['role' => 'assistant', 'content' => $answer],
+        ['role' => 'user', 'content' => 'Again'],
+    ]]);
+
+    expect($digest('One'))->not->toBe($digest('Two'));
+});
+
+it('keeps an answer for ten minutes, long enough for a retry', function (): void {
+    expect(resolve(AIGenerationCache::class)->ttl())->toBe(600);
 });
 
 it('reuses identical successful generations without rebilling', function (): void {
@@ -403,4 +433,87 @@ it('keeps the provider circuit clear when the spend guard fails with a SQLSTATE'
         ->toThrow(QueryException::class);
     expect($transport->calls)->toBe(0)
         ->and(Cache::get($provider->circuitBreakerKey()))->toBeNull();
+});
+
+it('answers a repeated request from a cache that keeps no objects, without paying for it again', function (): void {
+    LaravelDefaultCache::use();
+    app()->instance('prism', new \Prism\Prism\Prism);
+    $fake = Prism::fake([new PrismTextResponse(
+        steps: collect(),
+        text: 'Cached response',
+        finishReason: FinishReason::Stop,
+        toolCalls: [],
+        toolResults: [],
+        usage: new Usage(promptTokens: 3, completionTokens: 2),
+        meta: new Meta(id: 'cached-response', model: 'gpt-4o-mini'),
+        messages: collect(),
+    )]);
+    $provider = new PrismProvider(['model' => 'gpt-4o-mini', 'max_retries' => 1], new AIGenerationCache('array', 120));
+    $params = ['messages' => [['role' => 'user', 'content' => 'Repeatable prompt']]];
+
+    $provider->chat($params);
+    $second = $provider->chat($params);
+
+    $fake->assertCallCount(1);
+    expect($second->content)->toBe('Cached response')
+        ->and($second->metadata['cache_hit'] ?? null)->toBeTrue();
+});
+
+function endedAiAnswer(string $text, FinishReason $ending = FinishReason::Stop): PrismTextResponse
+{
+    return new PrismTextResponse(
+        steps: collect(),
+        text: $text,
+        finishReason: $ending,
+        toolCalls: [],
+        toolResults: [],
+        usage: new Usage(promptTokens: 3, completionTokens: 2),
+        meta: new Meta(id: 'ended', model: 'gpt-4o-mini'),
+        messages: collect(),
+    );
+}
+
+/** @param  list<PrismTextResponse>  $answers */
+function storingAiProvider(array $answers): PrismFake
+{
+    LaravelDefaultCache::use();
+    app()->instance('prism', new \Prism\Prism\Prism);
+    app()->instance(PrismProvider::class, new PrismProvider(['model' => 'gpt-4o-mini', 'max_retries' => 1], new AIGenerationCache('array', 120)));
+
+    return Prism::fake($answers);
+}
+
+it('does not keep an answer that is not complete, so the next request gets a whole one', function (string $text, FinishReason $ending): void {
+    $fake = storingAiProvider([endedAiAnswer($text, $ending), endedAiAnswer('A whole answer')]);
+    $params = ['messages' => [['role' => 'user', 'content' => 'Repeatable prompt']]];
+
+    expect(resolve(PrismProvider::class)->chat($params)->content)->toBe($text)
+        ->and(resolve(PrismProvider::class)->chat($params)->content)->toBe('A whole answer')
+        ->and(resolve(PrismProvider::class)->chat($params)->metadata['cache_hit'] ?? null)->toBeTrue();
+    $fake->assertCallCount(2);
+})->with([
+    'cut off at the length limit' => ['Half an ans', FinishReason::Length],
+    'filtered' => ['I cannot', FinishReason::ContentFilter],
+    'asked for a tool' => ['Looking', FinishReason::ToolCalls],
+    'failed' => ['Sorry', FinishReason::Error],
+    'ended some other way' => ['Hm', FinishReason::Other],
+    'ended in an unknown way' => ['Hm', FinishReason::Unknown],
+    'empty' => ['', FinishReason::Stop],
+    'only spaces' => [" \n ", FinishReason::Stop],
+]);
+
+it('asks again for each new ask, repeats the answer within one, and keeps the latest', function (): void {
+    $fake = storingAiProvider([endedAiAnswer('First'), endedAiAnswer('Second')]);
+    $params = ['messages' => [['role' => 'user', 'content' => 'Repeatable prompt']]];
+    $ask = static fn (?string $id): AiResponse => resolve(PrismProvider::class)->chat([...$params, 'ask_id' => $id]);
+
+    $first = $ask('press-1');
+    $retry = $ask('press-1');
+    $second = $ask('press-2');
+
+    expect([$first->content, $retry->content, $second->content, $ask('press-2')->content, $ask(null)->content])
+        ->toBe(['First', 'First', 'Second', 'Second', 'Second'])
+        // A provider that honours the key would otherwise repeat its first answer.
+        ->and($second->metadata['idempotency_key'])->not->toBe($first->metadata['idempotency_key']);
+    $fake->assertCallCount(2);
 });

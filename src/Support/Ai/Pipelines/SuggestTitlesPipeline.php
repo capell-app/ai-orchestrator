@@ -121,6 +121,7 @@ class SuggestTitlesPipeline
             'temperature' => 0.7,
             'site_id' => $this->positiveIntOrNull($options['site_id'] ?? null),
             'user_id' => $options['user_id'] ?? null,
+            'ask_id' => $options['ask_id'] ?? null,
         ];
 
         $response = $this->provider->chat($params);

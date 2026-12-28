@@ -31,6 +31,7 @@ it('runs a capability through the registered package action', function (): void 
         capabilityKey: 'run-capability',
         prompt: 'Create a sidebar layout',
         context: ['page' => 'home'],
+        internal: true,
     ));
 
     expect($result)->toBe([
@@ -62,6 +63,7 @@ it('records a failed capability run before rethrowing the exception', function (
         moduleKey: 'failing-run-module',
         capabilityKey: 'failing-run-capability',
         prompt: 'Create a sidebar layout',
+        internal: true,
     )))->toThrow(RuntimeException::class, 'The AI Orchestrator fixture failed for failing-run-capability.');
 
     Event::assertDispatched(
@@ -155,18 +157,25 @@ it('still checks the ability when an internal run names an acting user', functio
     )))->toThrow(AuthorizationException::class);
 });
 
-it('runs capabilities without a required ability for any caller', function (): void {
+it('refuses a capability that does not say which ability it needs, except for an internal run with no actor', function (): void {
     RegisterAIOrchestratorModuleAction::run(new AIOrchestratorModuleFixture(
         moduleKey: 'open-module',
         capabilityKey: 'open-capability',
     ));
-
-    expect(RunAIOrchestratorCapabilityAction::run(new AIOrchestratorRunData(
+    $run = static fn (?AIOrchestratorActorFixture $actor, bool $internal): mixed => RunAIOrchestratorCapabilityAction::run(new AIOrchestratorRunData(
         moduleKey: 'open-module',
         capabilityKey: 'open-capability',
         prompt: 'Hello',
         context: ['page' => 'home'],
-    )))->toBe(['prompt' => 'Hello', 'page' => 'home']);
+        actor: $actor,
+        internal: $internal,
+    ));
+    $refusal = (string) __('capell-ai-orchestrator::package.capability_ability_not_stated', ['capability' => 'Test capability']);
+
+    expect(fn (): mixed => $run(null, false))->toThrow(AuthorizationException::class, $refusal)
+        ->and(fn (): mixed => $run(new AIOrchestratorActorFixture, false))->toThrow(AuthorizationException::class, $refusal)
+        ->and(fn (): mixed => $run(new AIOrchestratorActorFixture, true))->toThrow(AuthorizationException::class, $refusal)
+        ->and($run(null, true))->toBe(['prompt' => 'Hello', 'page' => 'home']);
 });
 
 it('rejects capabilities when the actor lacks the required ability before execution', function (): void {
@@ -212,6 +221,7 @@ it('runs policy guardrails before capability execution', function (): void {
         capabilityKey: 'guardrail-allowed-capability',
         prompt: 'Create a sidebar layout',
         context: ['page' => 'home', 'guardrail_allowed' => true],
+        internal: true,
     ));
 
     expect($result)->toBe([
@@ -238,6 +248,7 @@ it('rejects a capability before execution when a policy guardrail denies it', fu
         capabilityKey: 'guardrail-denied-capability',
         prompt: 'Create a sidebar layout',
         context: ['page' => 'home', 'guardrail_allowed' => false],
+        internal: true,
     )))->toThrow(
         AIOrchestratorPolicyGuardrailException::class,
         'Policy guardrail denied [guardrail-denied-module:guardrail-denied-capability].',
@@ -283,6 +294,7 @@ it('throws when a capability action class has no run method', function (): void 
         moduleKey: 'not-runnable-action-module',
         capabilityKey: 'not-runnable-action-capability',
         prompt: 'Create a sidebar layout',
+        internal: true,
     )))->toThrow(
         RuntimeException::class,
         'AIOrchestrator capability [not-runnable-action-module:not-runnable-action-capability] action [' . NotRunnableAIOrchestratorActionFixture::class . '] is not runnable.',

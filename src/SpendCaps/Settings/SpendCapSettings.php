@@ -10,6 +10,9 @@ use Spatie\LaravelSettings\Exceptions\MissingSettings;
 /** The spend limits saved on the AI settings screen, held with AI Orchestrator's other settings. */
 class SpendCapSettings
 {
+    /** The monthly budget filled in when a site connects its first key and has none, in the configured currency. */
+    public const int FIRST_KEY_MONTHLY_BUDGET = 10;
+
     /** What the settings screen shows, and what applies, until someone saves a limit. */
     public const array DEFAULTS = [
         'spend_monthly_budget' => 0.0,

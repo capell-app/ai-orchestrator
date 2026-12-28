@@ -8,7 +8,7 @@ AI Orchestrator is the shared setup behind that button. An administrator picks t
 
 You can set one monthly budget that covers every site and a daily limit for each person. Once either is used up, further AI requests stop, and one email a month warns you before that. An AI usage page shows where the money went. All figures are estimates.
 
-You need your own account with an AI service, or a self-hosted Ollama, and the site's background processing has to be running. By default, emails and phone numbers are swapped for placeholders before text is sent, but names and addresses are not. What comes back is a set of title and description options to choose from and a content draft to edit, in the language version the editor picked.
+You need your own account with an AI service, or a self-hosted Ollama, and the site's background processing has to be running. By default, emails and phone numbers are swapped for placeholders before text is sent and put back afterwards, but names and addresses are not. What comes back is a set of title and description options to choose from and a content draft to edit, in the language version the editor picked.
 
 ## What it does
 
@@ -22,7 +22,7 @@ Its marketplace diagram is explicitly labelled as illustrative Beta contract art
 
 ## Where to review it
 
-Go to **Settings > Extensions > AI Orchestrator** to open the **AI Orchestrator Capability Catalogue**. This is a review screen, not a content-generation tool: it lists the AI modules and capabilities currently registered by installed packages, together with each capability's approval level, required ability, and underlying action.
+Go to **Settings > AI Orchestrator** to open the **AI Orchestrator Capability Catalogue**. This is a review screen, not a content-generation tool: it lists the AI modules and capabilities currently registered by installed packages, together with each capability's approval level, required ability, and underlying action.
 
 Use it when an AI feature is unexpectedly unavailable, when checking what an installed package contributes, or when your developer is reviewing permissions and approval boundaries. It does not run a capability, change its approval level, or approve generated content.
 
@@ -30,7 +30,7 @@ Use it when an AI feature is unexpectedly unavailable, when checking what an ins
 
 Open the **AI usage** tab beside the catalogue to see estimated spend for the month by AI task, person and site. People need the AI usage permission to see it.
 
-Set the limits on the AI settings screen: open Extensions, find AI Orchestrator and choose Manage, then Settings. The monthly budget covers every site and the daily limit applies to each person, both in the currency your developer configured. Zero means no limit, and a new site starts with no limits. The warning percentage and email address control the one email sent each month. Turn off the hard stop to keep the warning and the usage page without blocking requests.
+Set the limits on the AI settings screen: open Extensions, find AI Orchestrator and choose Manage, then Settings. The monthly budget covers every site and the daily limit applies to each person, both in the currency your developer configured. Zero means no limit. When you type a site's first key on that screen, the monthly budget is filled in as 10, and you can change it before you save. A key set in the server's configuration fills in nothing, so set the limit yourself. The assistant in the page editor stays hidden until there is a monthly budget, and the settings screen says so. The warning percentage and email address control the one email sent each month. Turn off the hard stop to keep the warning and the usage page without blocking requests.
 
 - Every request a Capell package sends to your AI provider is checked, including images.
 - Costs are estimates from the text each request used and a price list in the configuration, so they can differ from your provider's invoice. Images are checked against the limits but are not priced.
