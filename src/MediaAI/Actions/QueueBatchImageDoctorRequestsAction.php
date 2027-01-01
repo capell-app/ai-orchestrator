@@ -140,7 +140,8 @@ final class QueueBatchImageDoctorRequestsAction
      */
     private function missingAltQuery(Builder $query, ?string $locale): Builder
     {
-        $languageCode = $locale !== null && $locale !== '' ? $locale : app()->getLocale();
+        $languageCode = ResolveImageDoctorLanguageAction::run($locale)->code
+            ?? ($locale !== null && $locale !== '' ? $locale : app()->getLocale());
 
         return $query->whereDoesntHave('translations', function (Builder $query) use ($languageCode): void {
             $query

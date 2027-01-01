@@ -8,9 +8,30 @@ Image editing is part of AI Orchestrator. A switch on the AI settings screen tur
 
 Its marketplace diagram is explicitly labelled as illustrative Beta contract artwork, not a product-screen claim.
 
+## Connect a service
+
+Go to **Settings > AI**. You need permission to manage extensions.
+
+1. Choose Claude, GPT, Gemini or Ollama. Ollama runs on your own server and is free. The others need an API key, which has its own bill: a subscription to Claude, ChatGPT or Gemini does not pay for it.
+2. Enter the key and choose **Test**. Capell asks one short question and says whether the service answered. Nothing about your site is sent. The service may charge for the question.
+3. Keep the recommended model or choose another.
+4. Set the monthly limit. AI stops when it is used up, unless somebody has switched that off in the other AI settings.
+5. Choose **Save and switch on**. If the service refuses the key, you can save without switching on.
+
+The key is not shown again. Leave the field empty to keep the saved one. **Switch AI off** keeps the key and the settings.
+
+## The assistant
+
+People who may add or change pages see an **Assistant** button at the top of every admin screen. It answers questions and finds screens and pages they may open, with a link to each. It changes nothing. In the visual editor it also knows the open page.
+
+- The question goes to your AI service with the names of the screens and of up to 100 public pages the person may open, and of the sites of those pages when there are several. The name of a draft or private page goes only when the question names it, or when that page is open in the visual editor. The words on the pages do not. Email addresses and most phone numbers are hidden first. Names are not.
+- Pages of sites the person has no access to are never named.
+- The conversation stays in the browser tab. It goes when the person signs out or closes the tab. Capell keeps the question and the answer encrypted until the answer is read, and for a day at most.
+- It needs a queue worker. AI work waits on the ordinary queue. Your developer can set `AI_QUEUE_NAME` to give it a queue of its own, and then starts a worker for that queue.
+
 ## Where to review it
 
-Go to **Settings > AI Orchestrator** to open the **AI Orchestrator Capability Catalogue**. This is a review screen, not a content-generation tool: it lists the AI modules and capabilities currently registered by installed packages, together with each capability's approval level, required ability, and underlying action.
+Go to **Settings > AI** and open the **AI Orchestrator** tab for the **AI Orchestrator Capability Catalogue**. This is a review screen, not a content-generation tool: it lists the AI modules and capabilities currently registered by installed packages, together with each capability's approval level, required ability, and underlying action.
 
 Use it when an AI feature is unexpectedly unavailable, when checking what an installed package contributes, or when your developer is reviewing permissions and approval boundaries. It does not run a capability, change its approval level, or approve generated content.
 
@@ -18,7 +39,7 @@ Use it when an AI feature is unexpectedly unavailable, when checking what an ins
 
 Open the **AI usage** tab beside the catalogue to see estimated spend for the month by AI task, person and site. People need the AI usage permission to see it.
 
-Set the limits on the AI settings screen: open Extensions, find AI Orchestrator and choose Manage, then Settings. The monthly budget covers every site and the daily limit applies to each person, both in the currency your developer configured. Zero means no limit. When you type a site's first key on that screen, the monthly budget is filled in as 10, and you can change it before you save. A key set in the server's configuration fills in nothing, so set the limit yourself. The assistant in the page editor stays hidden until there is a monthly budget, and the settings screen says so. The warning percentage and email address control the one email sent each month. Turn off the hard stop to keep the warning and the usage page without blocking requests.
+Set the limits on the AI settings screen: open Extensions, find AI Orchestrator and choose Manage, then Settings. The monthly budget covers every site and the daily limit applies to each person, both in the currency your developer configured. Zero means no limit. When you type a site's first key on that screen, the monthly budget is filled in as 10, and you can change it before you save. A key set in the server's configuration fills in nothing, so set the limit yourself. The assistant stays hidden until there is a monthly budget, and the settings screen says so. The warning percentage and email address control the one email sent each month. Turn off the hard stop to keep the warning and the usage page without blocking requests.
 
 - Every request a Capell package sends to your AI provider is checked, including images.
 - Costs are estimates from the text each request used and a price list in the configuration, so they can differ from your provider's invoice. Images are checked against the limits but are not priced.

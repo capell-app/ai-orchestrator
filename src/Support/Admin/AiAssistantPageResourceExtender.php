@@ -12,10 +12,12 @@ use Capell\AIOrchestrator\Data\AIOrchestratorRuntimeSettingsData;
 use Capell\AIOrchestrator\Enums\AiAssistantFieldEnum;
 use Capell\AIOrchestrator\Enums\AiGenerationRequestStatus;
 use Capell\AIOrchestrator\Enums\AiProviderProblem;
+use Capell\AIOrchestrator\Exceptions\AiQueueMissingException;
 use Capell\AIOrchestrator\Settings\AIOrchestratorSettings;
 use Capell\AIOrchestrator\Support\Ai\AiConnection;
 use Capell\AIOrchestrator\Support\Ai\AiProviderConfiguration;
 use Capell\AIOrchestrator\Support\Ai\EditorText;
+use Capell\AIOrchestrator\Support\Ai\PrismProvider;
 use Capell\Core\Actions\Ai\RecordAiProvenanceAction;
 use Capell\Core\Actions\ContentLocks\FindConflictingContentLockAction;
 use Capell\Core\Data\Ai\AiProvenanceRecordData;
@@ -261,21 +263,33 @@ final class AiAssistantPageResourceExtender implements ResourceHeaderActionExten
         $record = $this->resolveRecord($livewire);
         $pageKey = $record?->getKey();
 
-        $request = QueueAiAssistantGenerationAction::run(new AiAssistantGenerationData(
-            fields: $this->selectedFieldsFrom($inputs['fields'] ?? null),
-            content: EditorText::from($sourceTranslation['content'] ?? null),
-            currentTitle: $this->stringFrom($sourceTranslation, 'title'),
-            keywords: is_string($inputs['keywords'] ?? null) ? $inputs['keywords'] : '',
-            pageId: is_int($pageKey) || is_string($pageKey) ? $pageKey : null,
-            pageType: $record?->getMorphClass(),
-            siteId: $this->intOrNull($record?->getAttribute('site_id')),
-            languageId: $targetLanguageId ?? 0,
-            titleIncludeCurrent: ($inputs['titleIncludeCurrent'] ?? false) === true,
-            contentRefactor: ($inputs['contentRefactor'] ?? false) === true,
-            contentTargetLength: $this->intOrNull($inputs['contentTargetLength'] ?? null),
-            metaIncludeCurrent: ($inputs['metaIncludeCurrent'] ?? false) === true,
-            actor: Auth::user(),
-        ), $again);
+        try {
+            $request = QueueAiAssistantGenerationAction::run(new AiAssistantGenerationData(
+                fields: $this->selectedFieldsFrom($inputs['fields'] ?? null),
+                content: EditorText::from($sourceTranslation['content'] ?? null),
+                currentTitle: $this->stringFrom($sourceTranslation, 'title'),
+                keywords: is_string($inputs['keywords'] ?? null) ? $inputs['keywords'] : '',
+                pageId: is_int($pageKey) || is_string($pageKey) ? $pageKey : null,
+                pageType: $record?->getMorphClass(),
+                siteId: $this->intOrNull($record?->getAttribute('site_id')),
+                languageId: $targetLanguageId ?? 0,
+                titleIncludeCurrent: ($inputs['titleIncludeCurrent'] ?? false) === true,
+                contentRefactor: ($inputs['contentRefactor'] ?? false) === true,
+                contentTargetLength: $this->intOrNull($inputs['contentTargetLength'] ?? null),
+                metaIncludeCurrent: ($inputs['metaIncludeCurrent'] ?? false) === true,
+                actor: Auth::user(),
+                currentMeta: $this->stringFrom(is_array($sourceTranslation['meta'] ?? null) ? $sourceTranslation['meta'] : null, 'description'),
+            ), $again);
+        } catch (AiQueueMissingException $aiQueueMissingException) {
+            Notification::make()
+                ->title(__('capell-ai-orchestrator::package.ai_assistant_not_asked'))
+                ->body($aiQueueMissingException->getMessage())
+                ->danger()
+                ->persistent()
+                ->send();
+
+            return [];
+        }
 
         if ($request->status === AiGenerationRequestStatus::Completed) {
             $generated = $request->generated ?? [];
@@ -479,8 +493,8 @@ final class AiAssistantPageResourceExtender implements ResourceHeaderActionExten
         }
 
         $actorId = Auth::id();
-        $provider = config('capell-ai-orchestrator.prism.provider');
-        $model = config('capell-ai-orchestrator.prism.model');
+        $provider = resolve(AIOrchestratorRuntimeSettingsData::class)->provider['provider'] ?? null;
+        $model = resolve(PrismProvider::class)->model();
 
         foreach ($fields as $field) {
             RecordAiProvenanceAction::run(new AiProvenanceRecordData(
@@ -490,7 +504,7 @@ final class AiAssistantPageResourceExtender implements ResourceHeaderActionExten
                 languageId: $languageId,
                 capability: 'ai-orchestrator.assistant.' . $field,
                 provider: is_string($provider) && $provider !== '' ? $provider : null,
-                model: is_string($model) && $model !== '' ? $model : null,
+                model: $model,
                 actorId: is_numeric($actorId) ? (int) $actorId : null,
             ));
         }
@@ -648,6 +662,9 @@ final class AiAssistantPageResourceExtender implements ResourceHeaderActionExten
         return [
             'targetLanguageId' => $activeLanguageId,
             'keywords' => $keywords,
+            // A form that is filled does not use the defaults of its fields.
+            'titleIncludeCurrent' => true,
+            'metaIncludeCurrent' => true,
         ];
     }
 

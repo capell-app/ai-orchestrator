@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Capell\AIOrchestrator\Support\Ai\AiRateLimiter;
 use Capell\AIOrchestrator\Support\Ai\Cache\RateLimitCache;
+use Capell\Core\Exceptions\RefusedWithReasonException;
 use Illuminate\Support\Facades\Cache;
 
 function makeSeoSuiteRateLimiter(int $requestsPerMinute = 2, int $windowSeconds = 30): AiRateLimiter
@@ -68,7 +69,7 @@ it('gives each bucket its own limit so one user cannot exhaust the global bucket
     $limiter->checkLimit('user-1', 'titles');
     $limiter->checkLimit('user-1', 'titles');
 
-    expect(fn () => $limiter->checkLimit('user-1', 'titles'))->toThrow(RuntimeException::class, 'user:user-1');
+    expect(fn () => $limiter->checkLimit('user-1', 'titles'))->toThrow(RefusedWithReasonException::class);
 
     $limiter->checkLimit('user-2', 'titles');
 
@@ -105,7 +106,7 @@ it('gives back hits taken on other buckets when a request is refused', function 
     $limiter->checkLimit('user-1', 'titles');
 
     foreach (range(1, 3) as $ignored) {
-        expect(fn () => $limiter->checkLimit('user-1', 'titles'))->toThrow(RuntimeException::class);
+        expect(fn () => $limiter->checkLimit('user-1', 'titles'))->toThrow(RefusedWithReasonException::class);
     }
 
     expect($limiter->getRemainingRequests('global'))->toBe(9);

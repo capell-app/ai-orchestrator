@@ -16,6 +16,7 @@ use Carbon\CarbonImmutable;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Support\Str;
 use Override;
 
 final class AiUsagePage extends Page
@@ -95,7 +96,7 @@ final class AiUsagePage extends Page
         );
 
         return [
-            'usage_by_capability' => $rows($report->byCapability, []),
+            'usage_by_capability' => $rows($report->byCapability, $this->actionNames(array_keys($report->byCapability))),
             'usage_by_user' => $rows($report->byUser, $users),
             'usage_by_site' => $rows($report->bySite, $sites),
         ];
@@ -111,5 +112,31 @@ final class AiUsagePage extends Page
         $currency = config('capell-ai-spend-caps.currency', 'USD');
 
         return is_string($currency) ? $currency : 'USD';
+    }
+
+    /**
+     * @param  list<int|string>  $actions
+     * @return array<string, string>
+     */
+    private function actionNames(array $actions): array
+    {
+        $names = [];
+
+        foreach ($actions as $action) {
+            $action = (string) $action;
+            $names[$action] = match ($action) {
+                'SuggestPageTitlesAction' => (string) __('capell-ai-orchestrator::spend-caps.usage_action_titles'),
+                'SuggestMetaDescriptionsAction' => (string) __('capell-ai-orchestrator::spend-caps.usage_action_meta_descriptions'),
+                'GeneratorPageContentAction' => (string) __('capell-ai-orchestrator::spend-caps.usage_action_content'),
+                'RewriteContentAction' => (string) __('capell-ai-orchestrator::spend-caps.usage_action_rewrite'),
+                'page_question' => (string) __('capell-ai-orchestrator::spend-caps.usage_action_page_question'),
+                'managed_generation' => (string) __('capell-ai-orchestrator::spend-caps.usage_action_managed'),
+                'cut_off_generation' => (string) __('capell-ai-orchestrator::spend-caps.usage_action_cut_off'),
+                'lost_generation' => (string) __('capell-ai-orchestrator::spend-caps.usage_action_lost'),
+                default => Str::headline($action),
+            };
+        }
+
+        return $names;
     }
 }

@@ -352,6 +352,16 @@ it('shows names, not raw ids, on the usage page tables', function (): void {
         ->and($sites)->not->toContain((string) $site->getKey())->not->toContain('none');
 });
 
+it('names each AI action on the usage page in words', function (): void {
+    recordSpend(1.0);
+    recordSpend(1.0, action: 'page_question');
+    recordSpend(1.0, action: 'ai_creator_site_spec');
+
+    $actions = array_column((new AiUsagePage)->tables()['usage_by_capability'], 'label');
+
+    expect($actions)->toHaveCount(3)->toContain('Page titles', 'Questions about a page', 'Ai Creator Site Spec');
+});
+
 it('enforces the hard stop before sending a managed website draft request', function (float $spent, ?int $userId, ?string $reason): void {
     $settings = spendCapSettings();
     app()->instance(SpendCapSettings::class, $settings);
@@ -423,7 +433,7 @@ it('counts each AI translation somebody asks for towards the caps once', functio
     // 4,000 input and 400 output tokens at the listed gpt-4o price of 2.50/10 per million cost 0.014.
     $reply = new Response(collect(), $responseText, FinishReason::Stop, [], [], new Usage(4000, 400), new Meta('translation-run', 'translation-model'), collect());
     $fake = Prism::fake([$reply, $reply]);
-    $translator = new PrismTranslationAITranslator(new PrismProvider(['max_retries' => 1], new AIGenerationCache('array', 120)));
+    $translator = new PrismTranslationAITranslator(new PrismProvider(['model' => 'gpt-4o', 'max_retries' => 1], new AIGenerationCache('array', 120)));
     $translate = function () use ($translator): void {
         try {
             $translator->translateSelected('en', 'fr', [new TranslationEntryData('greeting', 'Hello', null, 'missing', true)]);

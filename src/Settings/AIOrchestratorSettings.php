@@ -54,8 +54,8 @@ class AIOrchestratorSettings extends Settings implements SettingsContract
     }
 
     /**
-     * The settings screen fills its form from this array. A Media AI switch nobody has saved reads as on, as it does
-     * at runtime, so the box starts ticked and saving the screen keeps it on. Spend limits nobody has saved show their
+     * The settings screen fills its form from this array. A switch for AI or Media AI that nobody has saved reads as on, as
+     * it does at runtime, so the box starts ticked and saving the screen keeps it on. Spend limits nobody has saved show their
      * defaults for the same reason.
      *
      * @return array<string, mixed>
@@ -66,6 +66,7 @@ class AIOrchestratorSettings extends Settings implements SettingsContract
         $values = parent::toArray();
         $prompts = is_array($values['prompts'] ?? null) ? $values['prompts'] : [];
         $prompts['media_ai'] ??= true;
+        $prompts['switched_on'] ??= true;
         $values['prompts'] = [...SpendCapSettings::DEFAULTS, ...$prompts];
 
         return $values;

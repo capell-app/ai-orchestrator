@@ -10,6 +10,7 @@ use Capell\AIOrchestrator\Data\Ai\AiGenerationInputData;
 use Capell\AIOrchestrator\Data\Ai\AiGenerationResultData;
 use Capell\AIOrchestrator\Support\Ai\AiRateLimiter;
 use Capell\AIOrchestrator\Support\Ai\AiResponse;
+use Capell\AIOrchestrator\Support\Ai\AnswerLanguage;
 use Capell\AIOrchestrator\Support\Ai\Concerns\NormalizesAiValues;
 use Capell\AIOrchestrator\Support\Ai\PrismProvider;
 use Capell\AIOrchestrator\Support\Ai\PromptData;
@@ -90,7 +91,10 @@ class GenerateContentPipeline
         /** @var AiActionContextInterface $context */
         $context = $payload['context'];
         $options = $this->aiArray($payload['options'] ?? null);
-        $prompt = $this->aiArray($this->prompts->get($this->aiString($options['prompt_key'] ?? '') ?: 'content_generation'));
+        $promptKey = $this->aiString($options['prompt_key'] ?? '') ?: 'content_generation';
+        $prompt = $this->aiArray($this->prompts->get($promptKey));
+        // A rewrite keeps the language of the text it was given, whichever that is.
+        $keepsLanguage = $promptKey === 'rewrite_content';
 
         $userMessage = strtr($this->aiString($prompt['user_template'] ?? ''), [
             '{{current_title}}' => PromptData::block('current_title', $this->aiString($options['current_title'] ?? '')),
@@ -103,12 +107,12 @@ class GenerateContentPipeline
         ]);
 
         $messages = [
-            ['role' => 'system', 'content' => PromptData::harden($this->aiString($prompt['system'] ?? ''))],
+            ['role' => 'system', 'content' => PromptData::harden(AnswerLanguage::addTo($this->aiString($prompt['system'] ?? ''), $keepsLanguage ? 0 : $context->getLanguageId()))],
             ['role' => 'user', 'content' => $userMessage],
         ];
 
         $params = [
-            'model' => $this->aiString($prompt['model'] ?? config('capell-ai-orchestrator.prism.model')),
+            'model' => $this->provider->model($prompt['model'] ?? null),
             'messages' => $messages,
             'max_tokens' => config('capell-ai-orchestrator.prism.max_tokens', 4096),
             'temperature' => 0.7,
@@ -359,6 +363,11 @@ class GenerateContentPipeline
     {
         $normalizedHref = $this->normalizeUrl($href);
 
+        // A browser reads "//host" and "/\host" as another host, so neither stays on this site.
+        if (preg_match('#^/[/\\\\]#', $normalizedHref) === 1) {
+            return false;
+        }
+
         return str_starts_with($normalizedHref, '/')
             || str_starts_with($normalizedHref, './')
             || str_starts_with($normalizedHref, '../')
@@ -407,7 +416,7 @@ class GenerateContentPipeline
             $href = $matches[2];
             $text = trim(strip_tags($matches[3]));
 
-            $isRelative = str_starts_with($href, '/') || str_starts_with($href, './') || str_starts_with($href, '../') || str_starts_with($href, '#');
+            $isRelative = $this->isSafeRelativeHref($href);
             $isAbsolute = preg_match('#^https?://#i', $href) === 1;
 
             if ($isRelative) {

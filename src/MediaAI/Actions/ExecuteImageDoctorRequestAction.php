@@ -6,6 +6,8 @@ namespace Capell\MediaAI\Actions;
 
 use Capell\Admin\Enums\ResourceEnum;
 use Capell\Admin\Support\AdminSurfaceLookup;
+use Capell\AIOrchestrator\Actions\Ai\AssertProviderCallAllowedAction;
+use Capell\AIOrchestrator\Exceptions\AIOrchestratorPolicyGuardrailException;
 use Capell\Core\Models\Media;
 use Capell\MediaAI\Contracts\ImageDoctor;
 use Capell\MediaAI\Data\ImageDoctorAppliedOutputData;
@@ -37,18 +39,35 @@ final class ExecuteImageDoctorRequestAction
     ): ImageDoctorExecutionResultData {
         $applicationDigest = $request->applicationDigest($context);
 
+        // The run itself has no acting user, so the limit of the person who asked is checked here.
+        try {
+            AssertProviderCallAllowedAction::run($request->model ?? '', $context->actorKey);
+        } catch (AIOrchestratorPolicyGuardrailException $aiOrchestratorPolicyGuardrailException) {
+            $result = ImageDoctorExecutionResultData::refused($applicationDigest, $aiOrchestratorPolicyGuardrailException->getMessage());
+            $this->notify($context, $result, $notifiableClass, $notifiableKey, $executionId);
+
+            return $result;
+        }
+
         try {
             $media = ResolveAuthorizedImageDoctorMediaAction::run($context);
         } catch (ImageDoctorSourceUnavailable) {
-            return ImageDoctorExecutionResultData::refused(
+            // The person may have lost access, so the notice does not name the image.
+            $result = ImageDoctorExecutionResultData::refused(
                 $applicationDigest,
                 (string) __('capell-ai-orchestrator::media-ai.source_unavailable'),
             );
+            $this->notify($context, $result, $notifiableClass, $notifiableKey, $executionId);
+
+            return $result;
         }
 
         // The dispatch identifier stays the same across retries, so a provider that honours
         // the idempotency key does not charge twice. Older payloads fall back to the digest.
-        $providerResult = resolve(ImageDoctor::class)->doctor($media, $request->withExecutionId($executionId ?? $applicationDigest));
+        $providerResult = resolve(ImageDoctor::class)->doctor(
+            $media,
+            $request->withLocale(ResolveImageDoctorLanguageAction::run($request->locale)->code ?? $request->locale)->withExecutionId($executionId ?? $applicationDigest),
+        );
 
         if (! $providerResult->successful) {
             $message = $providerResult->message ?? (string) __('capell-ai-orchestrator::media-ai.provider_failed');

@@ -48,7 +48,7 @@ return [
     'success' => 'Image doctor request completed.',
     'queued' => 'Image doctor request queued.',
     'output_refused' => 'The image doctor returned no safe output to apply.',
-    'source_unavailable' => 'The source image is no longer available.',
+    'source_unavailable' => 'Nothing was done: the image was changed or removed, or you can no longer open it.',
     'batch_queued' => ':count image doctor requests queued.',
     'batch_daily_quota_reached' => 'You have used your image doctor batch allowance for the last 24 hours, so nothing more was queued or charged. Try again in :seconds seconds or ask an administrator to raise the daily quota.',
     'batch_quota_disabled' => 'The image doctor batch allowance is set to 0, so nothing was queued and nothing was charged. Ask an administrator to raise the daily quota.',

@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 return [
-    'denied_monthly_budget' => 'The monthly AI budget has been used up, so this AI action was not run. Ask an administrator to raise the budget or wait until next month.',
+    'denied_monthly_budget' => 'This month’s AI limit is used up, so nothing was sent. It starts again on the first day of next month. Somebody who may change the AI settings can raise it.',
     'denied_daily_limit' => 'You have reached your daily AI spending limit, so this AI action was not run. Try again tomorrow or ask an administrator to raise the limit.',
     'warning_subject' => 'AI spending has reached :percent% of the monthly budget',
     'warning_body' => 'Estimated AI spending this month is :spend :currency of the :budget :currency budget (the :percent% warning level).',
@@ -38,6 +38,14 @@ return [
     'usage_label_unnamed_user' => 'User :id',
     'usage_label_deleted_user' => 'Deleted user (:id)',
     'usage_label_deleted_site' => 'Deleted site (:id)',
+    'usage_action_titles' => 'Page titles',
+    'usage_action_meta_descriptions' => 'Meta descriptions',
+    'usage_action_content' => 'Page text',
+    'usage_action_rewrite' => 'Rewritten text',
+    'usage_action_page_question' => 'Questions about a page',
+    'usage_action_managed' => 'Website drafts',
+    'usage_action_cut_off' => 'Answers cut off at the length limit',
+    'usage_action_lost' => 'Requests with no answer',
     'usage_empty' => 'Nothing recorded this month.',
     'health_label' => 'AI Orchestrator: spend limits are enforced',
     'health_passed' => 'Every AI request is checked against your spend limits, and the AI usage history is available.',

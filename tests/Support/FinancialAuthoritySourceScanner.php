@@ -13,6 +13,8 @@ final class FinancialAuthoritySourceScanner
     private const array ALLOWED_MEMBERS = [
         'Data/Ai/ProviderCallAuthorizationData.php' => ['reservationReference' => 3, 'reservation_reference' => 3],
         'Data/Ai/TerminalSettlementResultData.php' => ['releasedAmount' => 4, 'released_amount' => 3],
+        // What a service answers when the site's own account there is empty. Nothing is held or moved here.
+        'Enums/AiServiceProblem.php' => ['credit_balance_exhausted' => 1, 'credit balance' => 1],
         'Providers/AIOrchestratorServiceProvider.php' => [
             '2026_06_08_000001_add_cost_fields_to_ai_generation_histories_table' => 1,
             '2026_11_11_000002_index_ai_generation_histories_for_spend' => 1,
@@ -29,8 +31,10 @@ final class FinancialAuthoritySourceScanner
             if (substr_count($source, $member) !== $expectedOccurrences) {
                 return ['invalid_allowed_member_shape'];
             }
+
             $source = str_replace($member, '', $source);
         }
+
         $normalized = self::normalize((string) preg_replace(self::SPEND_LIMIT_NAMES, '', $source));
 
         return array_values(array_filter(self::FORBIDDEN, static fn (string $symbol): bool => str_contains($normalized, $symbol)));

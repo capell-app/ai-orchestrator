@@ -5,7 +5,10 @@ declare(strict_types=1);
 use Capell\AIOrchestrator\Contracts\AIProviderCallGuard;
 use Capell\AIOrchestrator\Exceptions\AIOrchestratorPolicyGuardrailException;
 use Capell\AIOrchestrator\Exceptions\AiPromptTooLongException;
+use Capell\AIOrchestrator\Exceptions\AiProviderOutputTruncatedException;
+use Capell\AIOrchestrator\Exceptions\AiServiceRefusedException;
 use Capell\AIOrchestrator\Exceptions\OpenAICircuitBreakerOpenException;
+use Capell\AIOrchestrator\Models\AIGenerationHistory;
 use Capell\AIOrchestrator\Support\Ai\AIGenerationCache;
 use Capell\AIOrchestrator\Support\Ai\AiResponse;
 use Capell\AIOrchestrator\Support\Ai\Cache\RateLimitCache;
@@ -126,7 +129,7 @@ it('sends normalized chat messages through prism and maps the response telemetry
 
     $provider = new PrismProvider([
         'provider' => 'anthropic',
-        'model' => 'claude-test',
+        'model' => 'claude-haiku-4-5',
         'max_retries' => 1,
         'retry_delay_ms' => 0,
         'timeout_seconds' => 19,
@@ -153,7 +156,7 @@ it('sends normalized chat messages through prism and maps the response telemetry
             return;
         }
 
-        expect($request->model())->toBe('claude-test')
+        expect($request->model())->toBe('claude-haiku-4-5')
             ->and(collect($request->systemPrompts())->pluck('content')->all())->toBe(['Use the brand voice.'])
             ->and($request->prompt())->toBe("Draft a page title.\n\nKeep it short.")
             ->and($request->maxTokens())->toBe(128)
@@ -166,7 +169,7 @@ it('sends normalized chat messages through prism and maps the response telemetry
 
     expect($response->content)->toBe('Generated title')
         ->and($response->tokensUsed)->toBe(18)
-        ->and($response->model)->toBe('claude-test')
+        ->and($response->model)->toBe('claude-haiku-4-5')
         ->and($response->metadata)->toMatchArray([
             'prompt_tokens' => 11,
             'completion_tokens' => 7,
@@ -203,7 +206,7 @@ it('opens and resets the prism circuit breaker after repeated failures', functio
     expect($provider->isAvailable())->toBeTrue();
 
     for ($failure = 1; $failure <= 5; $failure++) {
-        expect(fn (): AiResponse => $provider->chat(['messages' => [['role' => 'user', 'content' => 'Breaker failure probe']]]))->toThrow(ConnectionException::class);
+        expect(fn (): AiResponse => $provider->chat(['messages' => [['role' => 'user', 'content' => 'Breaker failure probe']]]))->toThrow(AiServiceRefusedException::class);
     }
 
     expect($provider->isAvailable())->toBeFalse()
@@ -217,18 +220,18 @@ it('opens and resets the prism circuit breaker after repeated failures', functio
 it('scopes prism circuit breakers by provider and model', function (): void {
     Cache::flush();
 
-    $openAiProvider = new PrismProvider(['provider' => 'openai', 'max_retries' => 1, 'retry_delay_ms' => 0]);
+    $openAiProvider = new PrismProvider(['provider' => 'openai', 'model' => 'gpt-6-luna', 'max_retries' => 1, 'retry_delay_ms' => 0]);
     $otherOpenAiModel = new PrismProvider(['provider' => 'openai', 'model' => 'gpt-4o-mini']);
-    $anthropicProvider = new PrismProvider(['provider' => 'anthropic']);
+    $anthropicProvider = new PrismProvider(['provider' => 'anthropic', 'model' => 'claude-sonnet-5-6']);
     installFailingPrismTransport(new ConnectionException('Controlled outage'));
 
     for ($failure = 1; $failure <= 5; $failure++) {
-        expect(fn (): AiResponse => $openAiProvider->chat(['messages' => [['role' => 'user', 'content' => 'Scoped breaker failure probe']]]))->toThrow(ConnectionException::class);
+        expect(fn (): AiResponse => $openAiProvider->chat(['messages' => [['role' => 'user', 'content' => 'Scoped breaker failure probe']]]))->toThrow(AiServiceRefusedException::class);
     }
 
-    expect($openAiProvider->circuitBreakerKey())->toBe('ai_circuit_breaker_state:openai:gpt-4o')
+    expect($openAiProvider->circuitBreakerKey())->toBe('ai_circuit_breaker_state:openai:gpt-6-luna')
         ->and($otherOpenAiModel->circuitBreakerKey())->toBe('ai_circuit_breaker_state:openai:gpt-4o-mini')
-        ->and($anthropicProvider->circuitBreakerKey())->toBe('ai_circuit_breaker_state:anthropic:gpt-4o')
+        ->and($anthropicProvider->circuitBreakerKey())->toBe('ai_circuit_breaker_state:anthropic:claude-sonnet-5-6')
         ->and($openAiProvider->isAvailable())->toBeFalse()
         ->and($otherOpenAiModel->isAvailable())->toBeTrue()
         ->and($anthropicProvider->isAvailable())->toBeTrue();
@@ -239,7 +242,7 @@ it('only retries transient provider failures', function (Throwable $exception, b
     $transport = installFailingPrismTransport($exception);
     $provider = new PrismProvider(['max_retries' => 2, 'retry_delay_ms' => 0]);
 
-    expect(fn (): AiResponse => $provider->chat(['messages' => [['role' => 'user', 'content' => 'Retry classification probe']]]))->toThrow($exception::class);
+    expect(fn (): AiResponse => $provider->chat(['messages' => [['role' => 'user', 'content' => 'Retry classification probe']]]))->toThrow(RuntimeException::class);
     expect($transport->calls)->toBe($expected ? 2 : 1);
 })->with([
     'connection failure' => [new ConnectionException('connection failed'), true],
@@ -492,7 +495,6 @@ it('does not keep an answer that is not complete, so the next request gets a who
         ->and(resolve(PrismProvider::class)->chat($params)->metadata['cache_hit'] ?? null)->toBeTrue();
     $fake->assertCallCount(2);
 })->with([
-    'cut off at the length limit' => ['Half an ans', FinishReason::Length],
     'filtered' => ['I cannot', FinishReason::ContentFilter],
     'asked for a tool' => ['Looking', FinishReason::ToolCalls],
     'failed' => ['Sorry', FinishReason::Error],
@@ -501,6 +503,14 @@ it('does not keep an answer that is not complete, so the next request gets a who
     'empty' => ['', FinishReason::Stop],
     'only spaces' => [" \n ", FinishReason::Stop],
 ]);
+
+it('gives nobody half a text as a whole one, and counts what it cost', function (): void {
+    storingAiProvider([endedAiAnswer('Half an ans', FinishReason::Length)]);
+
+    expect(fn (): AiResponse => resolve(PrismProvider::class)->chat(['messages' => [['role' => 'user', 'content' => 'Write my page again']]]))
+        ->toThrow(AiProviderOutputTruncatedException::class)
+        ->and(AIGenerationHistory::query()->sole()->total_tokens)->toBe(5);
+});
 
 it('asks again for each new ask, repeats the answer within one, and keeps the latest', function (): void {
     $fake = storingAiProvider([endedAiAnswer('First'), endedAiAnswer('Second')]);

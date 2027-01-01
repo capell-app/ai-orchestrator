@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Capell\AIOrchestrator\Health;
 
+use Capell\AIOrchestrator\Actions\ResolveAIOrchestratorRuntimeSettingsAction;
 use Capell\AIOrchestrator\Contracts\AIOrchestratorModule;
 use Capell\AIOrchestrator\Data\AIOrchestratorCapabilityData;
 use Capell\AIOrchestrator\Data\AIOrchestratorRuntimeSettingsData;
@@ -11,11 +12,17 @@ use Capell\AIOrchestrator\Enums\AIOrchestratorApprovalLevel;
 use Capell\AIOrchestrator\Enums\AiProviderProblem;
 use Capell\AIOrchestrator\Integrations\Authoring\Capabilities\SuggestTitleCapabilityAction;
 use Capell\AIOrchestrator\Providers\AIOrchestratorServiceProvider;
+use Capell\AIOrchestrator\Settings\AIOrchestratorSettings;
+use Capell\AIOrchestrator\Support\Ai\AiConnection;
+use Capell\AIOrchestrator\Support\Ai\AiModels;
 use Capell\AIOrchestrator\Support\Ai\AiProviderConfiguration;
+use Capell\AIOrchestrator\Support\Ai\PrismProvider;
 use Capell\AIOrchestrator\Support\AIOrchestratorModuleRegistry;
 use Capell\Core\Contracts\Extensions\ChecksExtensionHealth;
 use Capell\Core\Data\Diagnostics\DoctorCheckResultData;
+use Capell\Core\Enums\Diagnostics\DoctorCheckSeverity;
 use Capell\Core\Facades\CapellCore;
+use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Translation\Translator;
 use Illuminate\Support\Collection;
 use InvalidArgumentException;
@@ -23,6 +30,9 @@ use Throwable;
 
 final class AiOrchestratorHealthCheck implements ChecksExtensionHealth
 {
+    /** How long before its end a model is named. */
+    private const int DAYS_AHEAD = 60;
+
     public static function compatibleCapellApiVersion(): string
     {
         return '^1.0';
@@ -42,6 +52,7 @@ final class AiOrchestratorHealthCheck implements ChecksExtensionHealth
             $check->duplicateCapabilityProtectionCheck(),
             $check->runnableCapabilityActionsCheck(),
             $check->providerConfigurationCheck(),
+            $check->modelsCheck(),
         ]);
     }
 
@@ -53,7 +64,7 @@ final class AiOrchestratorHealthCheck implements ChecksExtensionHealth
 
     public function providerConfigurationCheck(): DoctorCheckResultData
     {
-        $problems = (new AiProviderConfiguration(resolve(AIOrchestratorRuntimeSettingsData::class)))->problems();
+        $problems = new AiProviderConfiguration(resolve(AIOrchestratorRuntimeSettingsData::class))->problems();
         $passed = $problems === [];
 
         return new DoctorCheckResultData(
@@ -64,6 +75,32 @@ final class AiOrchestratorHealthCheck implements ChecksExtensionHealth
                 : implode(' ', array_map(static fn (AiProviderProblem $problem): string => $problem->message(), $problems)),
             remediation: $passed ? null : $this->translate('capell-ai-orchestrator::package.health_provider_configuration_remediation'),
             id: 'ai.orchestrator.provider_configuration',
+        );
+    }
+
+    /** A model that its maker has switched off or will soon, named where no migration can change it, such as the .env file. */
+    public function modelsCheck(): DoctorCheckResultData
+    {
+        $endings = [];
+
+        foreach (AiConnection::connected() ? $this->modelsInUse() : [] as $place => $model) {
+            $day = AiModels::switchedOffOn($model);
+
+            if ($day instanceof CarbonImmutable && $day->lessThanOrEqualTo(CarbonImmutable::now()->addDays(self::DAYS_AHEAD))) {
+                $words = ['model' => $model, 'place' => $place, 'date' => $day->isoFormat('LL')];
+                $endings[] = $day->isPast()
+                    ? $this->translate('capell-ai-orchestrator::package.health_models_ended', $words)
+                    : $this->translate('capell-ai-orchestrator::package.health_models_ending', $words);
+            }
+        }
+
+        return new DoctorCheckResultData(
+            label: $this->translate('capell-ai-orchestrator::package.health_models_label'),
+            passed: $endings === [],
+            message: $endings === [] ? $this->translate('capell-ai-orchestrator::package.health_models_passed') : implode(' ', $endings),
+            remediation: $endings === [] ? null : $this->translate('capell-ai-orchestrator::package.health_models_remediation'),
+            id: 'ai.orchestrator.models',
+            severity: DoctorCheckSeverity::Warning,
         );
     }
 
@@ -253,6 +290,42 @@ final class AiOrchestratorHealthCheck implements ChecksExtensionHealth
         }
 
         return $notRunnableCapabilities;
+    }
+
+    /** @return array<string, string> The models that requests go to, by the place where each is set. */
+    private function modelsInUse(): array
+    {
+        $prism = resolve(PrismProvider::class);
+        $saved = rescue(static fn (): mixed => resolve(AIOrchestratorSettings::class)->prompts['model'] ?? null, report: false);
+        $allowed = (array) (ResolveAIOrchestratorRuntimeSettingsAction::run()->provider['allowed_models'] ?? []);
+        $models = [
+            match (true) {
+                $saved === $prism->model() => $this->translate('capell-ai-orchestrator::package.health_models_place_screen'),
+                in_array($prism->model(), $allowed, true) => $this->translate('capell-ai-orchestrator::package.health_models_place_allowed'),
+                default => $this->translate('capell-ai-orchestrator::package.health_models_place_server'),
+            } => $prism->model(),
+        ];
+        $features = config('capell-ai-orchestrator.features');
+
+        foreach (is_array($features) ? $features : [] as $feature => $settings) {
+            if (is_array($settings) && filled($settings['model'] ?? null)) {
+                $models[$this->translate('capell-ai-orchestrator::package.health_models_place_feature', ['feature' => (string) $feature])] = $prism->model($settings['model']);
+            }
+        }
+
+        $translations = config('capell-translation-manager.ai.model');
+
+        if (filled($translations)) {
+            $models[$this->translate('capell-ai-orchestrator::package.health_models_place_translations')] = $prism->model($translations);
+        }
+
+        $pictures = config('capell-ai-orchestrator.prism.image_model');
+
+        if (is_string($pictures) && $pictures !== '') {
+            $models[$this->translate('capell-ai-orchestrator::package.health_models_place_pictures')] = $pictures;
+        }
+
+        return $models;
     }
 
     /**

@@ -6,6 +6,7 @@ namespace Capell\AIOrchestrator\Actions;
 
 use Capell\AIOrchestrator\Data\AIOrchestratorRuntimeSettingsData;
 use Capell\AIOrchestrator\Settings\AIOrchestratorSettings;
+use Capell\AIOrchestrator\Support\Ai\AiModels;
 use Capell\AIOrchestrator\Support\Ai\BrandVoice;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
@@ -28,10 +29,10 @@ final class ResolveAIOrchestratorRuntimeSettingsAction
             $settings ??= resolve(AIOrchestratorSettings::class);
             $saved = is_array($settings->prompts) ? $settings->prompts : [];
             $provider['provider'] = $settings->ai_provider ?: ($provider['provider'] ?? 'openai');
-            $provider['model'] = $this->stringValue($saved['model'] ?? $settings->ai_model ?? $provider['model'] ?? null, 'gpt-4o');
             $provider['api_key'] = $settings->ai_api_key;
             $rateLimiting['requests_per_minute'] = max(1, $this->intValue($saved['rate_limiting_requests_per_minute'] ?? $rateLimiting['requests_per_minute'] ?? null, 60));
             $provider['allowed_models'] = $this->modelList($saved['allowed_models'] ?? $provider['allowed_models'] ?? []);
+            $provider['model'] = AiModels::choose($this->stringValue($provider['provider'], 'openai'), $provider['allowed_models'], $saved['model'] ?? null, $settings->ai_model, $provider['model'] ?? null);
             $rateLimiting['enabled'] = true;
             $provider['redact_personal_data'] = (bool) ($saved['redact_personal_data'] ?? $provider['redact_personal_data'] ?? true);
 

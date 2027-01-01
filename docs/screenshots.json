@@ -5,7 +5,7 @@
     "provenancePolicy": "runner-only-v1",
     "requiresInstalledPackage": true,
     "auditStatus": "visual-exempt",
-    "auditReason": "AI Orchestrator is a headless capability registry and execution contract. The optional Marketplace asset is explicitly illustrative; product-screen proof belongs to consuming packages that render registered capabilities, approvals, and execution results.",
+    "auditReason": "AI Orchestrator is a capability registry and execution contract whose only screen of its own is its settings window, shown as the close-up. The optional Marketplace asset is explicitly illustrative; product-screen proof belongs to consuming packages that render registered capabilities, approvals, and execution results.",
     "requiredEvidencePolicy": "distinct-required-surfaces",
     "outputDirectory": "packages/ai-orchestrator/docs/screenshots",
     "entries": [
@@ -21,6 +21,46 @@
             "path": "docs/assets/marketplace/beta-contract.svg",
             "notes": "Optional illustrative Beta Marketplace artwork; no raster product screenshot is claimed. Product-screen proof belongs to consuming packages that render the registered capabilities, approvals, and execution results.",
             "useCase": "The AI Orchestrator extension card, marked Beta."
+        },
+        {
+            "id": "ai-orchestrator-close-up",
+            "title": "Close-up of the AI provider settings.",
+            "package": "ai-orchestrator",
+            "surface": "admin",
+            "targetType": "admin-surface",
+            "target": "/admin/extensions?manage=capell-app%2Fai-orchestrator&surface=ai-orchestrator",
+            "url": "/admin/extensions?manage=capell-app%2Fai-orchestrator&surface=ai-orchestrator",
+            "required": true,
+            "waitFor": ".fi-modal-open",
+            "requiredViewport": {
+                "width": 640,
+                "height": 1000
+            },
+            "colorSchemes": ["light"],
+            "closeUp": {
+                "selector": ".fi-modal-window:visible",
+                "width": 640,
+                "frame": {
+                    "ground": "navy",
+                    "part": {
+                        "x": 0,
+                        "y": 10,
+                        "width": 640,
+                        "height": 312
+                    },
+                    "focus": {
+                        "x": 14,
+                        "y": 84,
+                        "width": 612,
+                        "height": 126
+                    },
+                    "fade": ["bottom"],
+                    "zoom": 1.06
+                }
+            },
+            "useCase": "Someone choosing an extension sees the AI provider settings, large enough to read on a phone.",
+            "notes": "Leads the Marketplace gallery. The frame's part and focus are CSS pixels of the capture: look at the picture after a change to the screen.",
+            "screenshotPath": "packages/ai-orchestrator/docs/screenshots/ai-orchestrator-close-up.webp"
         }
     ]
 }

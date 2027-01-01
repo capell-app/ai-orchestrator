@@ -31,8 +31,10 @@ it('positions the package as headless ai orchestration infrastructure', function
         ->and(data_get($manifest, 'dependencies.supports'))->not->toContain('capell-app/layout-builder')
         ->and(data_get($composer, 'require.capell-app/layout-builder'))->toBeNull()
         ->and(data_get($composer, 'suggest.capell-app/layout-builder'))->toBeNull()
-        ->and(data_get($manifest, 'marketplace.screenshots'))->toHaveCount(1)
-        ->and(data_get($manifest, 'marketplace.screenshots.0.path'))->toBe('docs/assets/marketplace/beta-contract.svg')
+        ->and(data_get($manifest, 'marketplace.screenshots.*.path'))->toBe([
+            'docs/screenshots/ai-orchestrator-close-up.webp',
+            'docs/assets/marketplace/beta-contract.svg',
+        ])
         ->and(data_get($manifest, 'marketplace.screenshots.0.alt'))->toBeString()->not->toBeEmpty()
         ->and(data_get($manifest, 'marketplace.screenshots.0.caption'))->toBeString()->not->toBeEmpty()
         ->and(data_get($manifest, 'providers.admin'))->toBe([])
@@ -78,7 +80,6 @@ it('positions the package as headless ai orchestration infrastructure', function
         ->and(preg_match('/\b(runner|buyer|selecting)\b/i', $useCase))->toBe(0);
 
     expect($screenshotContract['requiredEvidencePolicy'] ?? null)->toBe('distinct-required-surfaces')
-        ->and(count($entries))->toBe(1)
         ->and($entry)->toBe([
             'id' => 'ai-orchestrator-beta-contract',
             'colorSchemes' => ['light'],

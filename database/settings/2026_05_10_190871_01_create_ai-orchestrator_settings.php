@@ -28,7 +28,7 @@ return new class extends SettingsMigration
         }
 
         if (! $this->migrator->exists('ai-orchestrator.ai_model')) {
-            $this->migrator->add('ai-orchestrator.ai_model', 'gpt-4o');
+            $this->migrator->add('ai-orchestrator.ai_model', '');
         }
 
         if (! $this->migrator->exists('ai-orchestrator.ai_api_key')) {
@@ -40,7 +40,7 @@ return new class extends SettingsMigration
         }
 
         if (! $this->migrator->exists('ai-orchestrator.image_model')) {
-            $this->migrator->add('ai-orchestrator.image_model', 'dall-e-3');
+            $this->migrator->add('ai-orchestrator.image_model', '');
         }
 
         if (! $this->migrator->exists('ai-orchestrator.image_default_size')) {

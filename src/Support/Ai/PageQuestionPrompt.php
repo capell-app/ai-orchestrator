@@ -49,18 +49,39 @@ final readonly class PageQuestionPrompt
         - The person sees every change before it is used. You cannot save, publish, add, move or delete anything, and you never say that you did.
         PROMPT;
 
+    private const string FINDS = <<<'PROMPT'
+        You help somebody who looks after a website in Capell, the system the website is edited with. You are given the names of the screens and pages this person may open there, and a question.
+
+        - Answer in the language of the question, in plain words and as shortly as the question allows.
+        - When a screen or a page would help, give its name in "searches", exactly as it stands in the lists. The lists do not hold every page. When none fits, give one or two words that its name probably has. Capell looks them up and shows the person a link to each under your answer. Give no address yourself.
+        - You see names and nothing else. Never say what is on a page, whether it is live, or that something does not exist.
+        - Say how something is done only as far as you are sure of it. Otherwise say which screen to open.
+        - Never invent figures, dates, names or facts. When you do not know, say so.
+        - You cannot change, save, publish or delete anything, and you never say that you did. When words for a page would help, give them as suggestions to copy.
+        PROMPT;
+
     public function __construct(private BrandVoice $voice) {}
 
     /**
      * @return array<string, mixed> Every key is required and no other is allowed, which strict providers ask for.
      */
-    public static function shape(bool $changesWords): array
+    public static function shape(bool $changesWords, bool $finds = false): array
     {
-        if (! $changesWords) {
-            return self::ANSWER_SHAPE;
+        $shape = self::ANSWER_SHAPE;
+
+        if ($finds) {
+            $shape['properties']['searches'] = [
+                'type' => 'array',
+                'description' => 'Names of screens or pages to look up for the person, three at most. Empty when none would help.',
+                'items' => ['type' => 'string'],
+            ];
+            $shape['required'][] = 'searches';
         }
 
-        $shape = self::ANSWER_SHAPE;
+        if (! $changesWords) {
+            return $shape;
+        }
+
         $shape['properties']['changes'] = [
             'type' => 'array',
             'description' => 'New words for marked words on the page. Empty when the person did not ask for a change.',
@@ -83,9 +104,9 @@ final readonly class PageQuestionPrompt
      * @param  list<array{question: string, answer: string}>  $earlier
      * @return list<array{role: string, content: string}>
      */
-    public function messages(string $question, string $page, array $earlier, bool $changesWords = false): array
+    public function messages(string $question, string $page, array $earlier, bool $changesWords = false, bool $finds = false): array
     {
-        $rules = self::RULES . "\n" . ($changesWords ? self::CHANGES_WORDS : self::ONLY_ANSWERS);
+        $rules = $finds ? self::FINDS : self::RULES . "\n" . ($changesWords ? self::CHANGES_WORDS : self::ONLY_ANSWERS);
         $messages = [['role' => 'system', 'content' => PromptData::harden($this->voice->applyTo($rules))]];
 
         foreach ($earlier as $turn) {
@@ -93,7 +114,7 @@ final readonly class PageQuestionPrompt
             $messages[] = ['role' => 'assistant', 'content' => $turn['answer']];
         }
 
-        $messages[] = ['role' => 'user', 'content' => PromptData::block('page', $page) . "\n\nQuestion:\n" . $question];
+        $messages[] = ['role' => 'user', 'content' => PromptData::block($finds ? 'screens_and_pages' : 'page', $page) . "\n\nQuestion:\n" . $question];
 
         return $messages;
     }

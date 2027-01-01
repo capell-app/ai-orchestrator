@@ -14,16 +14,16 @@ use Capell\Core\Facades\CapellCore;
 
 it('runs real ai orchestrator health diagnostics', function (): void {
     CapellCore::forcePackageInstalled(AIOrchestratorServiceProvider::$packageName);
-    (new AIOrchestratorServiceProvider(app()))->registeringPackage();
-    app()->instance(AIOrchestratorRuntimeSettingsData::class, new AIOrchestratorRuntimeSettingsData(['provider' => 'openai', 'model' => 'gpt-4o', 'api_key' => 'test-key'], [], []));
+    new AIOrchestratorServiceProvider(app())->registeringPackage();
+    app()->instance(AIOrchestratorRuntimeSettingsData::class, new AIOrchestratorRuntimeSettingsData(['provider' => 'openai', 'model' => 'gpt-6-luna', 'api_key' => 'test-key'], [], []));
 
     $results = AiOrchestratorHealthCheck::runDiagnostics();
     $check = new AiOrchestratorHealthCheck;
 
-    expect($results)->toHaveCount(6)
+    expect($results)->toHaveCount(7)
         ->and($results->every(static fn (mixed $result): bool => $result instanceof DoctorCheckResultData))->toBeTrue()
         ->and($results
-            ->filter(static fn (DoctorCheckResultData $result): bool => ! $result->passed)
+            ->reject(static fn (DoctorCheckResultData $result): bool => $result->passed)
             ->map(static fn (DoctorCheckResultData $result): array => $result->toArray())
             ->values()
             ->all())->toBe([])

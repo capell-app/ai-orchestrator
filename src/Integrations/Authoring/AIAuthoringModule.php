@@ -65,7 +65,7 @@ class AIAuthoringModule implements AIOrchestratorModule
 
     public function label(): string
     {
-        return 'AI Authoring';
+        return (string) __('capell-ai-orchestrator::package.authoring_module');
     }
 
     /**
@@ -76,32 +76,32 @@ class AIAuthoringModule implements AIOrchestratorModule
         return [
             new AIOrchestratorCapabilityData(
                 key: 'suggest-title',
-                label: 'Suggest title',
-                description: 'Suggest page titles from the current content.',
+                label: (string) __('capell-ai-orchestrator::package.authoring_suggest_title'),
+                description: (string) __('capell-ai-orchestrator::package.authoring_suggest_title_info'),
                 actionClass: SuggestTitleCapabilityAction::class,
                 approvalLevel: AIOrchestratorApprovalLevel::Draft,
                 requiredAbility: self::WRITE_ABILITY,
             ),
             new AIOrchestratorCapabilityData(
                 key: 'generate-content',
-                label: 'Generate content',
-                description: 'Generate page content from a natural-language prompt.',
+                label: (string) __('capell-ai-orchestrator::package.authoring_generate_content'),
+                description: (string) __('capell-ai-orchestrator::package.authoring_generate_content_info'),
                 actionClass: GenerateContentCapabilityAction::class,
                 approvalLevel: AIOrchestratorApprovalLevel::Draft,
                 requiredAbility: self::WRITE_ABILITY,
             ),
             new AIOrchestratorCapabilityData(
                 key: 'suggest-meta-description',
-                label: 'Suggest meta description',
-                description: 'Suggest a meta description from the current content.',
+                label: (string) __('capell-ai-orchestrator::package.authoring_suggest_meta_description'),
+                description: (string) __('capell-ai-orchestrator::package.authoring_suggest_meta_description_info'),
                 actionClass: SuggestMetaDescriptionCapabilityAction::class,
                 approvalLevel: AIOrchestratorApprovalLevel::Draft,
                 requiredAbility: self::WRITE_ABILITY,
             ),
             new AIOrchestratorCapabilityData(
                 key: 'rewrite-content',
-                label: 'Rewrite content',
-                description: 'Shorten, expand, fix or restyle fields in the site brand voice, one field at a time for review.',
+                label: (string) __('capell-ai-orchestrator::package.authoring_rewrite_content'),
+                description: (string) __('capell-ai-orchestrator::package.authoring_rewrite_content_info'),
                 actionClass: RewriteContentCapabilityAction::class,
                 approvalLevel: AIOrchestratorApprovalLevel::Draft,
                 requiredAbility: self::WRITE_ABILITY,

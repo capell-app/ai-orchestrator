@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Capell\AIOrchestrator\Filament\Concerns;
 
 use Capell\AIOrchestrator\Filament\Pages\AIOrchestratorCapabilityCatalogPage;
+use Capell\AIOrchestrator\Filament\Pages\ConnectAiServicePage;
 use Capell\AiSpendCaps\Filament\Pages\AiUsagePage;
 use Filament\Navigation\NavigationItem;
 use Filament\Pages\Enums\SubNavigationPosition;
@@ -22,7 +23,7 @@ trait HasAITabs
     public function getSubNavigation(): array
     {
         $pages = array_filter(
-            [AIOrchestratorCapabilityCatalogPage::class, AiUsagePage::class],
+            [ConnectAiServicePage::class, AiUsagePage::class, AIOrchestratorCapabilityCatalogPage::class],
             /** @param class-string<Page> $page */
             static fn (string $page): bool => $page::canAccess(),
         );
@@ -32,7 +33,7 @@ trait HasAITabs
             static fn (string $page): NavigationItem => NavigationItem::make($page::getNavigationLabel())
                 ->icon($page::getNavigationIcon())
                 ->url($page::getUrl())
-                ->isActiveWhen(static fn (): bool => request()->routeIs($page::getRouteName())),
+                ->isActiveWhen(static fn (): bool => static::class === $page),
             $pages,
         ));
     }

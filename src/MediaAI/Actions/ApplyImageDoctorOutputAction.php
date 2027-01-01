@@ -97,7 +97,7 @@ final class ApplyImageDoctorOutputAction
             return [];
         }
 
-        $language = $this->language($request->locale);
+        $language = ResolveImageDoctorLanguageAction::run($request->locale);
 
         if (! $language instanceof Language) {
             return [];
@@ -299,16 +299,5 @@ final class ApplyImageDoctorOutputAction
         };
 
         return Str::slug($media->name . '-' . $request->operation) . '.' . $extension;
-    }
-
-    private function language(?string $locale): ?Language
-    {
-        $code = $locale !== null && $locale !== '' ? $locale : app()->getLocale();
-
-        return Language::query()
-            ->where('code', $code)
-            ->first()
-            ?? Language::query()->default()->ordered()->first()
-            ?? Language::query()->ordered()->first();
     }
 }

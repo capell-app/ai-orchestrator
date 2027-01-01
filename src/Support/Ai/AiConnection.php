@@ -6,6 +6,7 @@ namespace Capell\AIOrchestrator\Support\Ai;
 
 use Capell\AIOrchestrator\Settings\AIOrchestratorSettings;
 use Capell\AiSpendCaps\Settings\SpendCapSettings;
+use Spatie\LaravelSettings\Exceptions\MissingSettings;
 use Throwable;
 
 /**
@@ -17,9 +18,19 @@ final class AiConnection
     public static function connected(): bool
     {
         try {
-            return resolve(PrismProvider::class)->hasCredentials();
+            return self::isSwitchedOn() && resolve(PrismProvider::class)->hasCredentials();
         } catch (Throwable) {
             return false;
+        }
+    }
+
+    /** Somebody can save a service without switching AI on, or switch it off and keep the key. Until then it is on. */
+    public static function isSwitchedOn(): bool
+    {
+        try {
+            return (bool) (resolve(AIOrchestratorSettings::class)->prompts['switched_on'] ?? true);
+        } catch (MissingSettings) {
+            return true;
         }
     }
 

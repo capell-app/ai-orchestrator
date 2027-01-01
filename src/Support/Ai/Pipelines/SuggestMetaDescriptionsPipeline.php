@@ -11,6 +11,7 @@ use Capell\AIOrchestrator\Data\Ai\AiGenerationResultData;
 use Capell\AIOrchestrator\Support\Ai\AiRateLimiter;
 use Capell\AIOrchestrator\Support\Ai\AiResponse;
 use Capell\AIOrchestrator\Support\Ai\AiResponseParser;
+use Capell\AIOrchestrator\Support\Ai\AnswerLanguage;
 use Capell\AIOrchestrator\Support\Ai\Concerns\NormalizesAiValues;
 use Capell\AIOrchestrator\Support\Ai\PrismProvider;
 use Capell\AIOrchestrator\Support\Ai\PromptData;
@@ -97,11 +98,16 @@ class SuggestMetaDescriptionsPipeline
             '{{content}}' => PromptData::block('content', $content),
             '{{keywords}}' => PromptData::block('keywords', $keywords),
         ]);
+        $currentDescription = $this->aiString($options['current_description'] ?? '');
+
+        if ($currentDescription !== '') {
+            $userMessage .= "\nUse the current meta description as a starting point:\n" . PromptData::block('current_description', $currentDescription);
+        }
 
         $params = [
-            'model' => $this->aiString($prompt['model'] ?? config('capell-ai-orchestrator.prism.model')),
+            'model' => $this->provider->model($prompt['model'] ?? null),
             'messages' => [
-                ['role' => 'system', 'content' => PromptData::harden($this->aiString($prompt['system'] ?? ''))],
+                ['role' => 'system', 'content' => PromptData::harden(AnswerLanguage::addTo($this->aiString($prompt['system'] ?? ''), $context->getLanguageId()))],
                 ['role' => 'user', 'content' => $userMessage . "\nPlease provide 3 meta description options as a simple bullet list."],
             ],
             'max_tokens' => config('capell-ai-orchestrator.prism.max_tokens', 128),

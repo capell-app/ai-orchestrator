@@ -65,6 +65,12 @@ final readonly class OutboundPrompt
         return new self($redaction->texts[0], $redaction->texts[1], $conversation, $redaction);
     }
 
+    /** Every word of it, in one text. */
+    public function text(): string
+    {
+        return implode("\n", [$this->system, $this->user, ...array_column($this->conversation, 'content')]);
+    }
+
     /**
      * The system text as it is sent. The request to keep placeholders is added here and not to the prompt itself, so
      * the digest of an authorised request stays the same.

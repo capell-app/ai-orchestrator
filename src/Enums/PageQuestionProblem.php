@@ -17,5 +17,6 @@ enum PageQuestionProblem: string
     case LimitReached = 'limit_reached';
     case TooMany = 'too_many';
     case AlreadyAsking = 'already_asking';
+    case ServiceRefused = 'service_refused';
     case NoAnswer = 'no_answer';
 }

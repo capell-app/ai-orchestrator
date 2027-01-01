@@ -11,6 +11,7 @@ use Capell\AIOrchestrator\Enums\PageQuestionProblem;
 use Capell\AIOrchestrator\Exceptions\PageQuestionRefusedException;
 use Capell\AIOrchestrator\Models\AiGenerationRequest;
 use Capell\AIOrchestrator\Providers\AIOrchestratorServiceProvider;
+use Capell\AIOrchestrator\Support\Ai\PageQuestionRows;
 use Capell\Core\Actions\Extensions\RunUnderPackageAdmissionAction;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -49,12 +50,16 @@ final class AnswerPageQuestionJob implements ShouldQueue
         $this->finish(AiGenerationRequestStatus::Failed, ['failures' => ['problem' => PageQuestionProblem::NoAnswer->value]]);
     }
 
-    /** A question that was stopped is gone, and one that somebody works on already is not asked twice. */
+    /**
+     * A question that was stopped is gone, and one that somebody works on already is not asked twice. One that waited too
+     * long for a worker is not asked at all: nobody waits for the answer, and the service would still charge for it.
+     */
     private function claim(): ?AiGenerationRequest
     {
         $claimed = AiGenerationRequest::query()
             ->whereKey($this->requestId)
             ->where('status', AiGenerationRequestStatus::Queued)
+            ->where('created_at', '>', now()->subSeconds(PageQuestionRows::GIVE_UP_AFTER_SECONDS))
             ->update(['status' => AiGenerationRequestStatus::Running, 'updated_at' => now()]);
 
         return $claimed === 1 ? AiGenerationRequest::query()->find($this->requestId) : null;
@@ -70,10 +75,10 @@ final class AnswerPageQuestionJob implements ShouldQueue
                 is_int($person) || is_string($person) ? $person : null,
                 'page-question-' . $this->requestId,
             );
-        } catch (PageQuestionRefusedException $exception) {
+        } catch (PageQuestionRefusedException $pageQuestionRefusedException) {
             $this->finish(AiGenerationRequestStatus::Failed, ['failures' => array_filter([
-                'problem' => $exception->problem->value,
-                'explanation' => $exception->explanation,
+                'problem' => $pageQuestionRefusedException->problem->value,
+                'explanation' => $pageQuestionRefusedException->explanation,
             ])]);
 
             return;
@@ -99,6 +104,7 @@ final class AnswerPageQuestionJob implements ShouldQueue
             earlier: $earlier,
             siteId: $request->site_id,
             words: array_filter(is_array($payload['words'] ?? null) ? $payload['words'] : [], static fn (mixed $text, int|string $mark): bool => is_string($mark) && is_string($text), ARRAY_FILTER_USE_BOTH),
+            finds: ($payload['finds'] ?? null) === true,
         );
     }
 

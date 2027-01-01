@@ -16,6 +16,7 @@ use Capell\AIOrchestrator\Filament\Settings\AIOrchestratorSettingsSchema;
 use Capell\AIOrchestrator\Integrations\Authoring\AIAuthoringModule;
 use Capell\AIOrchestrator\Listeners\Ai\LogAiGeneration;
 use Capell\AIOrchestrator\Listeners\Ai\NotifyAiFailure;
+use Capell\AIOrchestrator\Providers\Concerns\RegistersAdminAssistant;
 use Capell\AIOrchestrator\Providers\Concerns\RegistersMediaAI;
 use Capell\AIOrchestrator\Providers\Concerns\RegistersSpendCaps;
 use Capell\AIOrchestrator\Settings\AIOrchestratorSettings;
@@ -47,6 +48,7 @@ use Spatie\LaravelPackageTools\Package;
 final class AIOrchestratorServiceProvider extends AbstractPackageServiceProvider
 {
     use NormalizesAiValues;
+    use RegistersAdminAssistant;
     use RegistersMediaAI;
     use RegistersSpendCaps;
 
@@ -63,6 +65,7 @@ final class AIOrchestratorServiceProvider extends AbstractPackageServiceProvider
             '2026_05_10_190871_01_create_ai-orchestrator_settings',
             '2026_09_04_213000_01_encrypt_ai_orchestrator_api_key',
             '2026_12_17_000001_01_move_spend_limits_into_ai_orchestrator_settings',
+            '2026_12_29_000001_01_leave_ai_models_that_openai_switches_off',
         ];
     }
 
@@ -120,6 +123,8 @@ final class AIOrchestratorServiceProvider extends AbstractPackageServiceProvider
         $this->bootMediaAI();
         $this->bootSpendCaps();
         Gate::define(AIAuthoringModule::WRITE_ABILITY, AIAuthoringModule::allowsWriting(...));
+
+        $this->bootAdminAssistant();
 
         $this
             ->registerServices()

@@ -6,13 +6,14 @@ namespace Capell\AIOrchestrator\Actions;
 
 use Capell\AIOrchestrator\Data\AiAssistantGenerationData;
 use Capell\AIOrchestrator\Enums\AiGenerationRequestStatus;
+use Capell\AIOrchestrator\Exceptions\AiQueueMissingException;
 use Capell\AIOrchestrator\Jobs\RunAiAssistantGenerationJob;
 use Capell\AIOrchestrator\Models\AiGenerationRequest;
+use Capell\AIOrchestrator\Support\Ai\AiQueue;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
-use RuntimeException;
 
 /** @method static AiGenerationRequest run(AiAssistantGenerationData $data, bool $again = false) */
 final class QueueAiAssistantGenerationAction
@@ -25,6 +26,11 @@ final class QueueAiAssistantGenerationAction
     {
         $payload = $this->payload($data);
         $fingerprint = hash('sha256', json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+
+        // Checked first: a request nobody can work on must not be left behind as "queued".
+        if (! $this->isAnswered($fingerprint, $again)) {
+            $this->assertAsynchronousProductionQueue();
+        }
 
         AiGenerationRequest::query()
             ->where('fingerprint', $fingerprint)
@@ -64,22 +70,10 @@ final class QueueAiAssistantGenerationAction
         }
 
         if ($shouldDispatch) {
-            $this->assertAsynchronousProductionQueue();
             $requestKey = $request->getKey();
             $job = new RunAiAssistantGenerationJob(is_int($requestKey) ? $requestKey : 0);
-            $connection = config('capell-ai-orchestrator.queue.connection');
 
-            if (is_string($connection) && $connection !== '') {
-                $job->onConnection($connection);
-            }
-
-            $queue = config('capell-ai-orchestrator.queue.name', 'ai');
-
-            if (is_string($queue) && $queue !== '') {
-                $job->onQueue($queue);
-            }
-
-            dispatch($job);
+            dispatch($job->onConnection(AiQueue::connection())->onQueue(AiQueue::name()));
             $request->refresh();
         }
 
@@ -98,6 +92,7 @@ final class QueueAiAssistantGenerationAction
             'fields' => array_values($data->fields),
             'content' => $data->content,
             'current_title' => $data->currentTitle,
+            'current_meta' => $data->currentMeta,
             'keywords' => $data->keywords,
             'page_id' => $data->pageId,
             'page_type' => $data->pageType,
@@ -112,14 +107,22 @@ final class QueueAiAssistantGenerationAction
         ];
     }
 
+    /** An answer that is there already is shown without asking the queue for anything. */
+    private function isAnswered(string $fingerprint, bool $again): bool
+    {
+        return ! $again && AiGenerationRequest::query()
+            ->where('fingerprint', $fingerprint)
+            ->where('status', AiGenerationRequestStatus::Completed)
+            ->where('expires_at', '>', now())
+            ->exists();
+    }
+
     private function assertAsynchronousProductionQueue(): void
     {
-        // Set but empty where the site names no connection of its own, so a default for a missing key is not enough.
-        $connection = config('capell-ai-orchestrator.queue.connection');
-        $connection ??= config('queue.default');
-
-        if ($connection === 'sync' && ! app()->environment(['local', 'testing'])) {
-            throw new RuntimeException('AI generation requires an asynchronous queue connection outside local and testing environments.');
-        }
+        throw_if(
+            AiQueue::runsAtOnce() && ! app()->environment(['local', 'testing']),
+            AiQueueMissingException::class,
+            __('capell-ai-orchestrator::package.ai_assistant_needs_queue', ['command' => AiQueue::workerCommand()]),
+        );
     }
 }

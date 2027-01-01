@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Capell\AIOrchestrator\Actions\Ai;
 
+use Capell\AIOrchestrator\Enums\Ai\ManagedProviderCallState;
 use Capell\AIOrchestrator\Models\AIGenerationHistory;
 use Capell\AIOrchestrator\Models\AiGenerationRequest;
+use Capell\AIOrchestrator\Models\ManagedProviderCall;
 use Capell\AIOrchestrator\Settings\AIOrchestratorSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -43,8 +45,16 @@ final class PruneAiGenerationPayloadsAction
                 'updated_at' => now(),
             ]);
 
+        // After its recovery time a stored answer is never handed out again. The row stays, so the same call is still refused.
+        $prunedAnswers = ManagedProviderCall::query()
+            ->where('state', ManagedProviderCallState::Terminal)
+            ->where('recovery_expires_at', '<', CarbonImmutable::now())
+            ->whereNotNull('terminal_result')
+            ->update(['terminal_result' => null, 'updated_at' => now()]);
+
         return (is_int($expiredRequests) ? $expiredRequests : 0)
-            + (is_int($prunedHistories) ? $prunedHistories : 0);
+            + (is_int($prunedHistories) ? $prunedHistories : 0)
+            + (is_int($prunedAnswers) ? $prunedAnswers : 0);
     }
 
     private function retentionDays(): int

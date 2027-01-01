@@ -17,6 +17,7 @@ use Capell\AiSpendCaps\Actions\BuildSpendReportAction;
 use Capell\Core\Support\CapellSiteSpecSchema;
 use Capell\Tests\Support\LaravelDefaultCache;
 use Carbon\CarbonImmutable;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -124,7 +125,7 @@ it('counts a cut-off answer from OpenAI, and does not ask again', function (?arr
 
     Http::assertSentCount(1);
     $history = AIGenerationHistory::query()->sole();
-    expect($history->completion_tokens)->toBe(20)
+    expect($history->completion_tokens)->toBe(4020)
         ->and($history->prompt_tokens)->toBeGreaterThanOrEqual(10)
         ->and($history->site_id)->toBe(7)
         ->and($history->failed)->toBeTrue();
@@ -141,7 +142,8 @@ it('counts an answer that was charged for and lost, and keeps its words out of t
         ->toThrow(Exception::class);
 
     $history = AIGenerationHistory::query()->sole();
-    expect($history->only(['site_id', 'completion_tokens', 'failed', 'output']))->toBe(['site_id' => 7, 'completion_tokens' => 20, 'failed' => true, 'output' => null])
+    expect($history->only(['site_id', 'failed', 'output']))->toBe(['site_id' => 7, 'failed' => true, 'output' => null])
+        ->and($history->completion_tokens)->toBe(4020)
         ->and($history->prompt_tokens)->toBeGreaterThanOrEqual(10);
     $log->shouldNotHaveReceived('warning', [Mockery::any(), Mockery::on(static fn (mixed $context): bool => str_contains((string) json_encode($context), 'Unpublished'))]);
 })->with([
@@ -184,9 +186,30 @@ it('counts a cut-off answer from a Gemini model that thinks first, and does not 
 
     Http::assertSentCount(1);
     $history = AIGenerationHistory::query()->sole();
-    expect($history->only(['model', 'site_id', 'completion_tokens', 'failed']))->toBe(['model' => 'gemini-test', 'site_id' => 7, 'completion_tokens' => 20, 'failed' => true])
+    expect($history->only(['model', 'site_id', 'failed']))->toBe(['model' => 'gemini-test', 'site_id' => 7, 'failed' => true])
+        // Google counts the answer and the thinking apart, and charges for both.
+        ->and($history->completion_tokens)->toBe(20)
         ->and($history->prompt_tokens)->toBeGreaterThan(0);
 })->with(['cut in the middle' => ['{"name":"Blue'], 'nothing written yet' => ['']]);
+
+it('leaves the whole authorised length of a managed draft for the draft', function (): void {
+    schemaModeProvider();
+    config(['prism.providers.openai' => ['url' => 'https://api.openai.test/v1', 'api_key' => 'not-a-real-key', 'organization' => null, 'project' => null]]);
+    Http::preventStrayRequests();
+    Http::fake(['*' => Http::response([
+        'id' => 'resp-1', 'model' => 'gpt-6-luna', 'status' => 'completed',
+        'output' => [['type' => 'message', 'status' => 'completed', 'content' => [['type' => 'output_text', 'text' => 'A draft']]]],
+        'usage' => ['input_tokens' => 11, 'output_tokens' => 9],
+    ])]);
+    $provider = new PrismProvider(['provider' => 'openai', 'model' => 'gpt-6-luna', 'max_retries' => 1]);
+    $params = ['messages' => [['role' => 'user', 'content' => 'Describe']], 'max_tokens' => 20];
+    $validator = new AcceptingProviderOutputValidator;
+    $authorization = new ProviderCallAuthorizationData('reservation', 'operation-1', 'stage-1', 1, 'call-key-4', $provider->managedRequestDigest($params), 'output', $validator->policyIdentity(), $validator->policyDigest(), new ProviderCallAllowanceData(1, 50, 20), CarbonImmutable::parse('2030-01-01T00:00:00+00:00'));
+
+    $provider->authorizedChat($authorization, 'operation-1', 'stage-1', 1, 'output', $validator, $params);
+
+    Http::assertSent(static fn (Request $request): bool => $request['max_output_tokens'] === 20 && data_get($request->data(), 'reasoning.effort') === 'none');
+});
 
 it('counts a cut-off managed answer from OpenAI once', function (): void {
     $provider = cutOffOpenAiProvider();

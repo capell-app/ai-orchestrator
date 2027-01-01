@@ -62,6 +62,11 @@ final readonly class ImageDoctorRequest
         return new self($this->operation, $this->instructions, $this->locale, $this->model, $this->overwriteMetadata, $executionId);
     }
 
+    public function withLocale(?string $locale): self
+    {
+        return new self($this->operation, $this->instructions, $locale, $this->model, $this->overwriteMetadata, $this->executionId);
+    }
+
     public function applicationDigest(ImageDoctorExecutionContext $context): string
     {
         return hash('sha256', json_encode([

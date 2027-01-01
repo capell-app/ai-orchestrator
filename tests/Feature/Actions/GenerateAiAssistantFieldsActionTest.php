@@ -7,6 +7,7 @@ use Capell\AIOrchestrator\Actions\RunAIOrchestratorCapabilityAction;
 use Capell\AIOrchestrator\Data\AiAssistantGenerationData;
 use Capell\AIOrchestrator\Data\AiAssistantGenerationResultData;
 use Capell\AIOrchestrator\Data\AIOrchestratorRunData;
+use Prism\Prism\Exceptions\PrismException;
 
 /**
  * Swap the capability runner for a stub so the generation Action can be tested
@@ -90,6 +91,27 @@ it('maps per-field options for title and content', function (): void {
         ->and($capturedContext['generate-content']['content'])->toBe('Existing body');
 });
 
+it('starts from the current meta description only when the person asked for that', function (bool $include, array $options): void {
+    $capturedContext = [];
+
+    fakeCapabilityRunner(function (AIOrchestratorRunData $run) use (&$capturedContext): mixed {
+        $capturedContext[$run->capabilityKey] = $run->context;
+
+        return ['Description'];
+    });
+
+    GenerateAiAssistantFieldsAction::run(new AiAssistantGenerationData(
+        fields: ['meta'],
+        metaIncludeCurrent: $include,
+        currentMeta: 'Hand-made tables since 1952.',
+    ));
+
+    expect($capturedContext['suggest-meta-description']['options'])->toBe($options);
+})->with([
+    'asked for' => [true, ['current_description' => 'Hand-made tables since 1952.']],
+    'not asked for' => [false, []],
+]);
+
 it('omits the current title option when titleIncludeCurrent is false', function (): void {
     $capturedContext = [];
 
@@ -123,6 +145,14 @@ it('records a failure and continues instead of aborting when a capability throws
 
     expect($result->generated)->toBe(['title' => ['Title A']])
         ->and($result->failures)->toBe(['content' => 'content generation failed']);
+});
+
+it('keeps the words of the AI service from the person', function (): void {
+    fakeCapabilityRunner(fn (): never => throw new PrismException('OpenAI Error [400]: the text of an unpublished page'));
+
+    $result = GenerateAiAssistantFieldsAction::run(new AiAssistantGenerationData(fields: ['title']));
+
+    expect($result->failures['title'] ?? '')->not->toBe('')->not->toContain('unpublished');
 });
 
 it('skips fields that are not real capabilities', function (): void {

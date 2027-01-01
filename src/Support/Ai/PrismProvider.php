@@ -17,9 +17,11 @@ use Capell\AIOrchestrator\Enums\Ai\ExecutionValidity;
 use Capell\AIOrchestrator\Enums\Ai\ManagedProviderClaimStatus;
 use Capell\AIOrchestrator\Enums\Ai\ProviderAttemptOutcome;
 use Capell\AIOrchestrator\Enums\Ai\RetryClassification;
+use Capell\AIOrchestrator\Enums\AiServiceProblem;
 use Capell\AIOrchestrator\Exceptions\AiContractRefusedException;
 use Capell\AIOrchestrator\Exceptions\AiPromptTooLongException;
 use Capell\AIOrchestrator\Exceptions\AiProviderOutputTruncatedException;
+use Capell\AIOrchestrator\Exceptions\AiServiceRefusedException;
 use Capell\AIOrchestrator\Exceptions\ManagedProviderDispatchInterruptedException;
 use Capell\AIOrchestrator\Exceptions\ManagedProviderPersistenceException;
 use Capell\AIOrchestrator\Exceptions\ManagedProviderResultCommittedException;
@@ -30,6 +32,7 @@ use Capell\AIOrchestrator\Support\Ai\Redaction\RegexPromptRedactor;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\HttpClientException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
@@ -45,9 +48,11 @@ use Prism\Prism\Enums\Provider;
 use Prism\Prism\Exceptions\PrismException;
 use Prism\Prism\Exceptions\PrismProviderOverloadedException;
 use Prism\Prism\Exceptions\PrismRateLimitedException;
+use Prism\Prism\Exceptions\PrismServerException;
 use Prism\Prism\Exceptions\PrismStructuredDecodingException;
 use Prism\Prism\Facades\Prism;
 use Prism\Prism\Schema\RawSchema;
+use Prism\Prism\Structured\PendingRequest as StructuredPendingRequest;
 use Prism\Prism\Structured\Response as PrismStructuredResponse;
 use Prism\Prism\Text\Response as PrismTextResponse;
 use Throwable;
@@ -66,6 +71,9 @@ class PrismProvider
 
     private const string LOST_USAGE_ACTION = 'lost_generation';
 
+    /** Added to the length of an answer for a model that thinks first, or it may think until nothing is left to answer with. */
+    private const int ROOM_FOR_THINKING = 4_000;
+
     protected int $maxRetries;
 
     protected int $retryDelay;
@@ -82,6 +90,18 @@ class PrismProvider
     ) {
         $this->maxRetries = max(1, $this->intConfig('max_retries', 3));
         $this->retryDelay = max(0, $this->intConfig('retry_delay_ms', 1000));
+    }
+
+    /** What a person may read about any failure: never the words of a service, which can repeat the request. */
+    public static function wordsFor(Throwable $exception): string
+    {
+        for ($cause = $exception; $cause instanceof Throwable; $cause = $cause->getPrevious()) {
+            if (self::isFromService($cause) && str_contains($exception->getMessage(), $cause->getMessage())) {
+                return (string) __('capell-ai-orchestrator::package.service_problem_other');
+            }
+        }
+
+        return $exception->getMessage();
     }
 
     /**
@@ -171,7 +191,7 @@ class PrismProvider
         $prompt = $this->outboundPrompt($params);
         $identity = [
             'max_tokens' => isset($params['max_tokens']) ? $this->intFrom($params['max_tokens']) : $this->intConfig('max_tokens', 512),
-            'model' => $this->scalarString($params['model'] ?? $this->config['model'] ?? 'gpt-4o'),
+            'model' => $this->model($params['model'] ?? null),
             'provider' => $this->scalarString($this->config['provider'] ?? 'openai'),
             'site_id' => $this->positiveIntOrNull($params['site_id'] ?? null),
             'system_prompt' => $prompt->system,
@@ -241,10 +261,23 @@ class PrismProvider
         return $this->shouldRedact(['site_id' => $siteId]);
     }
 
-    /** The name of the service that text is sent to, as people know it. */
-    public function serviceName(): string
+    /** The model a request goes to: the one asked for, else the one chosen in the AI settings, else the recommended one. */
+    public function model(mixed $wanted = null): string
     {
-        return match ($this->resolveProvider($this->scalarString($this->config['provider'] ?? 'openai'))) {
+        $allowed = $this->config['allowed_models'] ?? [];
+
+        return AiModels::choose(
+            $this->scalarString($this->config['provider'] ?? 'openai'),
+            is_array($allowed) ? array_values(array_filter($allowed, is_string(...))) : [],
+            $wanted,
+            $this->config['model'] ?? null,
+        );
+    }
+
+    /** The name of the service that text is sent to, as people know it. */
+    public function serviceName(?string $providerName = null): string
+    {
+        return match ($this->resolveProvider($providerName ?? $this->scalarString($this->config['provider'] ?? 'openai'))) {
             Provider::Anthropic => 'Anthropic',
             Provider::Gemini => 'Google Gemini',
             Provider::Ollama => 'Ollama',
@@ -255,13 +288,15 @@ class PrismProvider
     /** Whether a call failed because the service does not accept the API key. */
     public function refusedTheKey(Throwable $exception): bool
     {
-        for ($cause = $exception; $cause instanceof Throwable; $cause = $cause->getPrevious()) {
-            if ($cause instanceof RequestException && in_array($cause->response->status(), [401, 403], true)) {
-                return true;
-            }
-        }
+        return ($exception instanceof AiServiceRefusedException ? $exception->problem : $this->problemBehind($exception)) === AiServiceProblem::KeyRefused;
+    }
 
-        return false;
+    /** Some services repeat the key in what they refuse, and that text is logged. */
+    public function withoutKey(string $text): string
+    {
+        $key = $this->providerConfigFor($this->scalarString($this->config['provider'] ?? 'openai'))['api_key'] ?? null;
+
+        return is_string($key) && $key !== '' ? str_replace($key, '[API key]', $text) : $text;
     }
 
     public function handles(): string
@@ -277,7 +312,7 @@ class PrismProvider
     public function circuitBreakerKey(?string $model = null): string
     {
         $providerName = $this->scalarString($this->config['provider'] ?? 'openai');
-        $modelName = $model ?? $this->scalarString($this->config['model'] ?? 'gpt-4o');
+        $modelName = $model ?? $this->model();
 
         return self::CIRCUIT_BREAKER_KEY_PREFIX . ':' . strtolower($providerName) . ':' . strtolower($modelName);
     }
@@ -299,6 +334,40 @@ class PrismProvider
         }
 
         return ['api_key' => $key];
+    }
+
+    /**
+     * The failure of a service in our own words, which may be shown and stored. The service's words go to the log, without
+     * a key and without what was asked. The exception they came in is left out, because a queue writes it down as it is.
+     * Any other failure stays as it is.
+     *
+     * @param  string  $asked  Everything that was sent.
+     * @param  RequestException|null  $refusal  What the service answered. Prism leaves it out of some exceptions.
+     */
+    public function explained(Throwable $exception, string $model, string $asked, ?RequestException $refusal = null, ?string $providerName = null): Throwable
+    {
+        $problem = $this->problemBehind($refusal ?? $exception) ?? (self::isFromService($exception) ? AiServiceProblem::Other : null);
+
+        if (! $problem instanceof AiServiceProblem) {
+            return $exception;
+        }
+
+        $providerName ??= $this->scalarString($this->config['provider'] ?? 'openai');
+        $message = data_get($refusal?->response->json(), 'error.message');
+        $keys = [...$this->providerConfigFor($providerName), config(sprintf('prism.providers.%s.api_key', $this->resolveProvider($providerName)->value))];
+
+        Log::warning('AI service gave no answer', [
+            'provider' => $providerName,
+            'model' => $model,
+            'problem' => $problem->value,
+            'status' => $refusal?->response->status(),
+            // A decoding error holds the whole answer.
+            'words' => $exception instanceof PrismStructuredDecodingException
+                ? $exception::class
+                : ServiceWords::forLog(is_string($message) ? $message : $exception->getMessage(), $asked, array_values(array_filter($keys, is_string(...)))),
+        ]);
+
+        return new AiServiceRefusedException($problem, $this->serviceName($providerName), $model);
     }
 
     protected function resolveProvider(string $name): Provider
@@ -348,6 +417,23 @@ class PrismProvider
         return false;
     }
 
+    private static function isFromService(Throwable $exception): bool
+    {
+        return $exception instanceof PrismException || $exception instanceof PrismServerException || $exception instanceof HttpClientException;
+    }
+
+    /** What the service answered is somewhere behind the exception that Prism throws. */
+    private function problemBehind(Throwable $exception): ?AiServiceProblem
+    {
+        for ($cause = $exception; $cause instanceof Throwable; $cause = $cause->getPrevious()) {
+            if ($cause instanceof RequestException) {
+                return AiServiceProblem::fromAnswer($cause->response->status(), $cause->response->json(), $cause->response->body());
+            }
+        }
+
+        return null;
+    }
+
     /** @param array<array-key, mixed> $params */
     private function matchesManagedRequestDigest(string $digest, array $params): bool
     {
@@ -382,7 +468,7 @@ class PrismProvider
         ManagedProviderCallRepository $repository,
     ): ProviderExecutionResultData {
         $prompt = $this->outboundPrompt($params);
-        $model = $this->scalarString($params['model'] ?? $this->config['model'] ?? 'gpt-4o');
+        $model = $this->model($params['model'] ?? null);
         $this->assertModelAllowed($model);
         $providerName = $this->scalarString($this->config['provider'] ?? 'openai');
         $maxTokens = isset($params['max_tokens']) ? $this->intFrom($params['max_tokens']) : $this->intConfig('max_tokens', 512);
@@ -424,7 +510,7 @@ class PrismProvider
                     }
                 }
 
-                $response = $this->sendPrism($providerName, $model, $prompt, $maxTokens, $temperature, $authorization->providerHeaderIdentity()->value, $responseSchema);
+                $response = $this->sendPrism($providerName, $model, $prompt, $maxTokens, $temperature, $authorization->providerHeaderIdentity()->value, $responseSchema, hasRoomToThink: false);
                 $usageValue = $this->usageFromResponse($response);
                 if ($usageValue === null) {
                     $attemptEvidence = new ProviderAttemptEvidenceData($authorization->providerCallIdempotencyKey, $attemptNumber, ProviderAttemptOutcome::InvalidUsage, RetryClassification::Terminal, null, ContractRefusal::MissingUsage->value);
@@ -489,6 +575,9 @@ class PrismProvider
                 $attemptEvidence = new ProviderAttemptEvidenceData($authorization->providerCallIdempotencyKey, $attemptNumber, ProviderAttemptOutcome::OutcomeUnknown, RetryClassification::Terminal, null, $this->errorCode($exception));
                 $attempts = $this->replaceLastAttempt($attempts, $attemptEvidence);
                 $this->resolveManagedAttempt($repository, $authorization, $leaseToken, $attemptEvidence, $leaseSeconds);
+
+                // The caller gets no more than a code, so the log is the only place that says why.
+                $this->explained($exception, $model, $prompt->text());
 
                 $refusal = $this->managedPostHandoffFailure();
 
@@ -650,12 +739,14 @@ class PrismProvider
 
         $prompt = $this->outboundPrompt($params);
 
-        $model = $this->scalarString($params['model'] ?? $this->config['model'] ?? 'gpt-4o');
+        $model = $this->model($params['model'] ?? null);
         $this->assertModelAllowed($model);
         $providerName = $this->scalarString($this->config['provider'] ?? 'openai');
         $maxTokens = isset($params['max_tokens']) ? $this->intFrom($params['max_tokens']) : $this->intConfig('max_tokens', 512);
         $temperature = isset($params['temperature']) ? $this->floatFrom($params['temperature']) : 0.7;
         $siteId = $this->positiveIntOrNull($params['site_id'] ?? null);
+
+        $longestAnswer = $maxTokens + (AiModels::mayThinkFirst($providerName, $model) ? self::ROOM_FOR_THINKING : 0);
 
         $requestIdentity = [
             'provider' => $providerName,
@@ -709,31 +800,28 @@ class PrismProvider
                 throw_if($this->isCircuitOpen($model), OpenAICircuitBreakerOpenException::class);
             }
 
+            $refusal = null;
+
             try {
-                $response = $this->sendPrism($providerName, $model, $prompt, $maxTokens, $temperature, $idempotencyKey, $responseSchema);
+                $response = $this->sendPrism($providerName, $model, $prompt, $longestAnswer, $temperature, $idempotencyKey, $responseSchema, true, $refusal);
 
                 break;
             } catch (Throwable $e) {
                 if ($this->isCutOff($e)) {
-                    $this->recordUsage(self::CUT_OFF_USAGE_ACTION, $model, $this->estimatedPromptTokens($prompt, $responseSchema), $maxTokens, $params, $this->cutOffDetails());
+                    $this->recordUsage(self::CUT_OFF_USAGE_ACTION, $model, $this->estimatedPromptTokens($prompt, $responseSchema), $longestAnswer, $params, $this->cutOffDetails());
 
                     throw new AiProviderOutputTruncatedException($model, $e);
                 }
 
                 if ($this->isChargedWithoutAnswer($e)) {
                     // Nobody says how long the lost answer was, so it counts as the longest one.
-                    $this->recordUsage(self::LOST_USAGE_ACTION, $model, $this->estimatedPromptTokens($prompt, $responseSchema), $maxTokens, $params, ['failed' => true]);
+                    $this->recordUsage(self::LOST_USAGE_ACTION, $model, $this->estimatedPromptTokens($prompt, $responseSchema), $longestAnswer, $params, ['failed' => true]);
                 }
 
-                if (! $this->isRetryable($e)) {
-                    Log::warning('AI API request rejected without retry', [
-                        'provider' => $providerName,
-                        'model' => $model,
-                        // The message of this one holds the whole answer.
-                        'error' => $e instanceof PrismStructuredDecodingException ? $e::class : $e->getMessage(),
-                    ]);
+                $failure = $this->explained($e, $model, $prompt->text(), $refusal);
 
-                    throw $e;
+                if (($failure instanceof AiServiceRefusedException && $failure->problem->isLasting()) || ! $this->isRetryable($e)) {
+                    throw $failure;
                 }
 
                 $this->recordFailure($model);
@@ -741,11 +829,10 @@ class PrismProvider
                 Log::warning('AI API attempt failed', [
                     'attempt' => $attempt,
                     'max_retries' => $mostAttempts,
-                    'error' => $e->getMessage(),
                 ]);
 
                 if ($attempt >= $mostAttempts) {
-                    throw $e;
+                    throw $failure;
                 }
 
                 $delay = $this->retryDelay * (2 ** ($attempt - 1));
@@ -754,8 +841,9 @@ class PrismProvider
             }
         }
 
-        if ($responseSchema !== null && $response->finishReason === FinishReason::Length) {
-            // The provider charges for a cut-off answer, and nobody gets a response to record it from.
+        if ($response->finishReason === FinishReason::Length) {
+            // Half a text would take the place of a whole page, so it is no answer either. The provider charges for it, and
+            // nobody gets a response to record it from.
             $usage = $this->usageFromResponse($response);
             $this->recordUsage(self::CUT_OFF_USAGE_ACTION, $model, $this->promptTokens($usage), $this->completionTokens($usage), $params, $this->cutOffDetails());
 
@@ -856,6 +944,8 @@ class PrismProvider
      * so the provider is asked for the schema's shape rather than prose we then parse.
      *
      * @param  array<string, mixed>|null  $responseSchema
+     * @param  bool  $hasRoomToThink  Whether the length limit leaves room for thinking. Without it, a model that can answer at once is told to.
+     * @param  RequestException|null  $refusal  What the service answered when it refused. Prism leaves it out of some exceptions.
      */
     private function sendPrism(
         string $providerName,
@@ -865,35 +955,85 @@ class PrismProvider
         float $temperature,
         string $idempotencyKey,
         ?array $responseSchema,
+        bool $hasRoomToThink = true,
+        ?RequestException &$refusal = null,
     ): PrismTextResponse|PrismStructuredResponse {
-        $clientOptions = [
-            'timeout' => max(1, $this->intConfig('timeout_seconds', 30)),
-            'connect_timeout' => max(1, $this->intConfig('connect_timeout_seconds', 5)),
-            'headers' => ['Idempotency-Key' => $idempotencyKey],
-        ];
+        $provider = $this->resolveProvider($providerName);
+        $system = $prompt->systemToSend();
+        // Prism sends Google the schema in a field that Google's page no longer names (read on 29 December 2026), so it is told in words.
+        $describesSchema = $responseSchema !== null
+            && ($provider === Provider::Gemini || ($provider === Provider::Anthropic && ! ClaudeSchema::isSupported($responseSchema)));
 
-        if ($responseSchema === null) {
-            $request = Prism::text()
-                ->using($this->resolveProvider($providerName), $model, $this->providerConfigFor($providerName))
-                ->withSystemPrompt($prompt->systemToSend());
-
-            return ($prompt->conversation === [] ? $request->withPrompt($prompt->user) : $request->withMessages($prompt->prismMessages()))
-                ->withMaxTokens($maxTokens)
-                ->usingTemperature($temperature)
-                ->withClientOptions($clientOptions)
-                ->asText();
+        if ($describesSchema) {
+            $system = ltrim($system . "\n\nAnswer with JSON only, without a code block and without any words around it. It has to match this JSON Schema:\n" . json_encode($responseSchema, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
         }
 
-        $request = Prism::structured()
-            ->using($this->resolveProvider($providerName), $model, $this->providerConfigFor($providerName))
-            ->withSchema(new RawSchema('capell_response', $responseSchema))
-            ->withSystemPrompt($prompt->systemToSend());
+        $request = $responseSchema === null || $describesSchema
+            ? Prism::text()
+            : Prism::structured()->withSchema(new RawSchema('capell_response', $responseSchema));
 
-        return ($prompt->conversation === [] ? $request->withPrompt($prompt->user) : $request->withMessages($prompt->prismMessages()))
+        $request
+            ->using($provider, $model, $this->providerConfigFor($providerName))
+            ->withSystemPrompt($system)
             ->withMaxTokens($maxTokens)
-            ->usingTemperature($temperature)
-            ->withClientOptions($clientOptions)
-            ->asStructured();
+            ->withClientOptions([
+                'timeout' => max(1, $this->intConfig('timeout_seconds', 30)),
+                'connect_timeout' => max(1, $this->intConfig('connect_timeout_seconds', 5)),
+                'headers' => ['Idempotency-Key' => $idempotencyKey],
+            ])
+            // One try, so nothing is sent twice: the callback is only told what the service answered.
+            ->withClientRetry(1, 0, static function (Throwable $exception) use (&$refusal): bool {
+                $refusal = $exception instanceof RequestException ? $exception : null;
+
+                return false;
+            });
+
+        $prompt->conversation === [] ? $request->withPrompt($prompt->user) : $request->withMessages($prompt->prismMessages());
+
+        if (AiModels::takesTemperature($providerName, $model)) {
+            $request->usingTemperature($temperature);
+        }
+
+        if (! $hasRoomToThink && AiModels::canAnswerAtOnce($providerName, $model)) {
+            $request->withProviderOptions(['reasoning' => ['effort' => 'none']]);
+        }
+
+        if ($request instanceof StructuredPendingRequest) {
+            return $this->withItsText($request->asStructured());
+        }
+
+        $response = $request->asText();
+
+        return $describesSchema ? $this->withoutCodeBlock($response) : $response;
+    }
+
+    /** Prism gives Claude's structured answer back without its text, which is the only place the callers read. */
+    private function withItsText(PrismStructuredResponse $response): PrismStructuredResponse
+    {
+        if ($response->text !== '') {
+            return $response;
+        }
+
+        $blocks = is_array($response->raw['content'] ?? null) ? $response->raw['content'] : [];
+        $text = implode('', array_map(
+            static fn (mixed $block): string => is_array($block) && ($block['type'] ?? null) === 'text' && is_string($block['text'] ?? null) ? $block['text'] : '',
+            $blocks,
+        ));
+
+        if ($text === '' && ($response->structured ?? []) !== []) {
+            $text = json_encode($response->structured, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        }
+
+        return new PrismStructuredResponse($response->steps, $text, $response->structured, $response->finishReason, $response->usage, $response->meta, $response->toolCalls, $response->providerToolCalls, $response->toolResults, $response->additionalContent, $response->raw);
+    }
+
+    private function withoutCodeBlock(PrismTextResponse $response): PrismTextResponse
+    {
+        if (preg_match('/^```(?:json)?\s*(.*?)\s*```$/s', trim($response->text), $matches) !== 1) {
+            return $response;
+        }
+
+        return new PrismTextResponse($response->steps, $matches[1], $response->finishReason, $response->toolCalls, $response->toolResults, $response->usage, $response->meta, $response->messages, $response->additionalContent, $response->raw);
     }
 
     private function currentFailures(?string $model = null): int
@@ -1003,9 +1143,14 @@ class PrismProvider
 
     private function completionTokens(mixed $usage): int
     {
-        return is_object($usage) && isset($usage->completionTokens)
-            ? (int) $usage->completionTokens
-            : 0;
+        if (! is_object($usage)) {
+            return 0;
+        }
+
+        // Google charges for thinking as for the answer, and is the only one to count it apart.
+        $thoughts = $this->resolveProvider($this->scalarString($this->config['provider'] ?? 'openai')) === Provider::Gemini ? ($usage->thoughtTokens ?? 0) : 0;
+
+        return (int) ($usage->completionTokens ?? 0) + (int) $thoughts;
     }
 
     private function prismRunIdentity(mixed $response): string

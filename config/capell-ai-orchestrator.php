@@ -10,7 +10,8 @@ return [
     ],
     'prism' => [
         'provider' => env('AI_PROVIDER', 'openai'),
-        'model' => env('AI_MODEL', 'gpt-4o'),
+        // Used when the AI settings name no model. Empty: the recommended model of the provider.
+        'model' => env('AI_MODEL'),
         'max_retries' => 3,
         'retry_delay_ms' => 500,
         'timeout_seconds' => 30,
@@ -26,12 +27,16 @@ return [
         'redact_personal_data' => true,
         'redaction_disabled_site_ids' => [],
         'image_provider' => env('AI_IMAGE_PROVIDER', 'openai'),
-        'image_model' => env('AI_IMAGE_MODEL', 'dall-e-3'),
+        // Empty means the recommended model.
+        'image_model' => env('AI_IMAGE_MODEL'),
         'image_size' => env('AI_IMAGE_SIZE', '1024x1024'),
+        // low, medium, high, xhigh or max. A better picture costs more: https://developers.openai.com/api/docs/guides/image-generation
+        'image_quality' => env('AI_IMAGE_QUALITY', 'medium'),
     ],
     'queue' => [
         'connection' => env('AI_QUEUE_CONNECTION'),
-        'name' => env('AI_QUEUE_NAME', 'ai'),
+        // Empty means the ordinary queue, which every worker looks after. A name of its own needs a worker for it.
+        'name' => env('AI_QUEUE_NAME'),
     ],
     'prompts' => [
         'title_generation' => [
@@ -146,30 +151,31 @@ PROMPT,
         'feature_requests_per_minute' => 120,
         'global_requests_per_minute' => 600,
     ],
+    // A model named here is used for that feature in the place of the one in the AI settings.
     'features' => [
         'title_generation' => [
             'enabled' => true,
-            'model' => 'gpt-4o',
+            'model' => null,
             'handler' => 'Capell\\Admin\\Actions\\AI\\GeneratePageTitleAction',
         ],
         'meta_description' => [
             'enabled' => true,
-            'model' => 'gpt-4o',
+            'model' => null,
             'handler' => 'Capell\\Admin\\Actions\\AI\\GenerateMetaDescriptionAction',
         ],
         'content_generation' => [
             'enabled' => true,
-            'model' => 'gpt-4o',
+            'model' => null,
             'handler' => GeneratorPageContentAction::class,
         ],
         'ai_content_brief' => [
             'enabled' => true,
-            'model' => 'gpt-4o',
+            'model' => null,
             'handler' => null,
         ],
         'ai_creator' => [
             'enabled' => true,
-            'model' => 'gpt-4o',
+            'model' => null,
             'handler' => null,
             // Ask the provider for the site-spec JSON Schema instead of parsing prose. Turn off
             // only for a provider or model without structured output.

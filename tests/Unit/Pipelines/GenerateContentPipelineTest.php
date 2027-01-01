@@ -113,6 +113,21 @@ it('sanitizes unsafe AI generated HTML attributes and schemes', function (string
     ],
 ]);
 
+it('keeps the words and not the link when an address names another host', function (string $href): void {
+    $result = executeGenerateContentPipelineWithHtml(
+        '<a href="' . $href . '">Elsewhere</a><a href="/safe">Safe</a>',
+    );
+
+    expect($result)
+        ->not->toContain('evil.test')
+        ->toContain('<span>Elsewhere</span>')
+        ->toContain('<a href="/safe">Safe</a>');
+})->with([
+    'two slashes' => ['//evil.test/page'],
+    'a slash and a backslash' => ['/\\evil.test/page'],
+    'a tab between two slashes' => ["/\t/evil.test/page"],
+]);
+
 it('removes external links but keeps relative links', function (): void {
     $result = executeGenerateContentPipelineWithHtml(
         '<a href="https://evil.test" target="_blank">External</a><a href="/safe" target="_blank" rel="noopener">Safe</a>',

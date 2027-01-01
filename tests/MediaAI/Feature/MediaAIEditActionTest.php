@@ -14,6 +14,7 @@ use Capell\Core\Models\Language;
 use Capell\Core\Models\Media as CapellMedia;
 use Capell\Core\Models\Page;
 use Capell\MediaAI\Actions\CaptureImageDoctorExecutionContextAction;
+use Capell\MediaAI\Actions\ExecuteImageDoctorRequestAction;
 use Capell\MediaAI\Actions\QueueBatchImageDoctorRequestsAction;
 use Capell\MediaAI\Actions\ResolveMediaAIEnabledAction;
 use Capell\MediaAI\Contracts\ImageDoctor;
@@ -381,6 +382,31 @@ it('queues batch doctor requests for image records missing localized alt text', 
         && $job->model === 'batch-model');
 
     Queue::assertNotPushed(RunImageDoctorJob::class, fn (RunImageDoctorJob $job): bool => $job->context->mediaId === $existingAltImage->getKey());
+});
+
+it('asks for image texts in the language they are saved in, not in the language of the admin', function (): void {
+    $german = Language::factory()->german(isDefault: true)->createOne();
+    $doctor = new RecordingImageDoctor(new ImageDoctorResult(successful: true, altText: 'Ein Tisch aus Eiche.'));
+    app()->instance(ImageDoctor::class, $doctor);
+    $image = createMediaAIImage();
+    $actor = auth()->user();
+    throw_unless($actor instanceof Authenticatable, RuntimeException::class, 'Expected a signed-in media user.');
+
+    ExecuteImageDoctorRequestAction::run(
+        CaptureImageDoctorExecutionContextAction::run($image, $actor),
+        new ImageDoctorRequest(operation: 'improve', instructions: 'Describe the image.', locale: 'en'),
+    );
+
+    expect($doctor->request?->locale)->toBe('de')
+        ->and($image->translations()->sole()->getAttribute('language_id'))->toBe($german->getKey());
+});
+
+it('does not queue images again whose text was saved in the default language', function (): void {
+    app()->instance(ImageDoctor::class, new RecordingImageDoctor);
+    $german = Language::factory()->german(isDefault: true)->createOne();
+    createMediaAIImage()->translations()->create(['language_id' => $german->getKey(), 'meta' => ['alt' => 'Ein Tisch aus Eiche.']]);
+
+    expect(QueueBatchImageDoctorRequestsAction::run(instructions: 'Generate accessible alt text.', locale: 'en'))->toBe(0);
 });
 
 it('can queue batch doctor requests for every image record when requested', function (): void {

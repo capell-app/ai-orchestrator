@@ -5,10 +5,11 @@ declare(strict_types=1);
 namespace Capell\AIOrchestrator\Exceptions;
 
 use Capell\AIOrchestrator\Data\Ai\ProviderCallDenialData;
+use Capell\Core\Contracts\TellsPeopleWhy;
 use RuntimeException;
 use Throwable;
 
-class AIOrchestratorPolicyGuardrailException extends RuntimeException
+class AIOrchestratorPolicyGuardrailException extends RuntimeException implements TellsPeopleWhy
 {
     public function __construct(
         string $message = '',
@@ -17,5 +18,10 @@ class AIOrchestratorPolicyGuardrailException extends RuntimeException
         public readonly ?ProviderCallDenialData $denial = null,
     ) {
         parent::__construct($message, $code, $previous);
+    }
+
+    public function whyForPeople(): string
+    {
+        return $this->getMessage();
     }
 }

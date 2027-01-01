@@ -14,6 +14,7 @@ use Capell\AIOrchestrator\Exceptions\PageQuestionRefusedException;
 use Capell\AIOrchestrator\Jobs\AnswerPageQuestionJob;
 use Capell\AIOrchestrator\Models\AiGenerationRequest;
 use Capell\AIOrchestrator\Support\Ai\AiConnection;
+use Capell\AIOrchestrator\Support\Ai\AiQueue;
 use Capell\AIOrchestrator\Support\Ai\AiRateLimiter;
 use Capell\AIOrchestrator\Support\Ai\PageQuestionPrompt;
 use Capell\AIOrchestrator\Support\Ai\PageQuestionRows;
@@ -61,16 +62,16 @@ final class AskAboutPageAction
 
         try {
             AssertProviderCallAllowedAction::run($this->model(), $id);
-        } catch (AIOrchestratorPolicyGuardrailException $exception) {
-            throw new PageQuestionRefusedException(PageQuestionProblem::LimitReached, $exception->getMessage(), $exception);
+        } catch (AIOrchestratorPolicyGuardrailException $aiOrchestratorPolicyGuardrailException) {
+            throw new PageQuestionRefusedException(PageQuestionProblem::LimitReached, $aiOrchestratorPolicyGuardrailException->getMessage(), $aiOrchestratorPolicyGuardrailException);
         }
 
         $this->makeRoom($person);
 
         try {
             $this->rateLimiter->checkLimit((string) $id, 'page_question');
-        } catch (RuntimeException $exception) {
-            throw new PageQuestionRefusedException(PageQuestionProblem::TooMany, previous: $exception);
+        } catch (RuntimeException $runtimeException) {
+            throw new PageQuestionRefusedException(PageQuestionProblem::TooMany, previous: $runtimeException);
         }
 
         try {
@@ -78,22 +79,18 @@ final class AskAboutPageAction
                 'fingerprint' => PageQuestionRows::fingerprint($person),
                 'status' => AiGenerationRequestStatus::Queued,
                 'site_id' => $data->siteId,
-                'payload' => ['question' => $question, 'page' => $data->page, 'earlier' => $data->earlier, 'person' => $id, 'words' => $data->words],
+                'payload' => ['question' => $question, 'page' => $data->page, 'earlier' => $data->earlier, 'person' => $id, 'words' => $data->words, 'finds' => $data->finds],
                 // The clean-up runs once a day, so what nobody fetched is gone within a day.
                 'expires_at' => now()->addSeconds(PageQuestionRows::GIVE_UP_AFTER_SECONDS),
             ]);
-        } catch (UniqueConstraintViolationException $exception) {
+        } catch (UniqueConstraintViolationException $uniqueConstraintViolationException) {
             // Asked twice at the same moment, in two windows.
-            throw new PageQuestionRefusedException(PageQuestionProblem::AlreadyAsking, previous: $exception);
+            throw new PageQuestionRefusedException(PageQuestionProblem::AlreadyAsking, previous: $uniqueConstraintViolationException);
         }
 
         $job = new AnswerPageQuestionJob($request->id);
-        $connection = config('capell-ai-orchestrator.queue.connection');
-        $queue = config('capell-ai-orchestrator.queue.name', 'ai');
 
-        dispatch($job
-            ->onConnection(is_string($connection) && $connection !== '' ? $connection : null)
-            ->onQueue(is_string($queue) && $queue !== '' ? $queue : null));
+        dispatch($job->onConnection(AiQueue::connection())->onQueue(AiQueue::name()));
 
         return $request->id;
     }
@@ -119,7 +116,7 @@ final class AskAboutPageAction
     {
         return array_sum(array_map(
             static fn (array $message): int => mb_strlen($message['content']),
-            $this->prompt->messages($question, $data->page, $data->earlier, $data->words !== []),
+            $this->prompt->messages($question, $data->page, $data->earlier, $data->words !== [], $data->finds),
         ));
     }
 

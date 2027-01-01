@@ -7,9 +7,11 @@ namespace Capell\AIOrchestrator\Actions\PageQuestions;
 use Capell\AIOrchestrator\Actions\Ai\RecordAiGenerationAction;
 use Capell\AIOrchestrator\Data\PageQuestions\PageAnswerData;
 use Capell\AIOrchestrator\Data\PageQuestions\PageQuestionData;
+use Capell\AIOrchestrator\Enums\AiServiceProblem;
 use Capell\AIOrchestrator\Enums\PageQuestionProblem;
 use Capell\AIOrchestrator\Exceptions\AIOrchestratorPolicyGuardrailException;
 use Capell\AIOrchestrator\Exceptions\AiPromptTooLongException;
+use Capell\AIOrchestrator\Exceptions\AiServiceRefusedException;
 use Capell\AIOrchestrator\Exceptions\PageQuestionRefusedException;
 use Capell\AIOrchestrator\Models\AIGenerationHistory;
 use Capell\AIOrchestrator\Support\Ai\AiConnection;
@@ -18,6 +20,7 @@ use Capell\AIOrchestrator\Support\Ai\KnownLinks;
 use Capell\AIOrchestrator\Support\Ai\PageQuestionPrompt;
 use Capell\AIOrchestrator\Support\Ai\PrismProvider;
 use Capell\AIOrchestrator\Support\Ai\Redaction\Placeholder;
+use Illuminate\Support\Str;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 use Throwable;
@@ -37,6 +40,10 @@ final readonly class AnswerPageQuestionAction
 
     private const int MOST_SUGGESTIONS = 5;
 
+    private const int MOST_SEARCHES = 3;
+
+    private const int LONGEST_SEARCH = 80;
+
     public function __construct(private PrismProvider $provider, private PageQuestionPrompt $prompt) {}
 
     /** @throws PageQuestionRefusedException when there is no answer to show */
@@ -47,13 +54,13 @@ final readonly class AnswerPageQuestionAction
 
         try {
             $response = $this->provider->chat([
-                'messages' => $this->prompt->messages($data->question, $data->page, $data->earlier, $data->words !== []),
+                'messages' => $this->prompt->messages($data->question, $data->page, $data->earlier, $data->words !== [], $data->finds),
                 'max_tokens' => self::LONGEST_ANSWER_TOKENS,
                 'temperature' => 0.4,
                 'site_id' => $data->siteId,
                 'user_id' => $personId,
                 'ask_id' => $askId,
-                'response_schema' => PageQuestionPrompt::shape($data->words !== []),
+                'response_schema' => PageQuestionPrompt::shape($data->words !== [], $data->finds),
                 'max_attempts' => 1,
                 'keep_answer' => false,
             ]);
@@ -61,8 +68,14 @@ final readonly class AnswerPageQuestionAction
             throw new PageQuestionRefusedException(PageQuestionProblem::LimitReached, $exception->getMessage(), $exception);
         } catch (AiPromptTooLongException $exception) {
             throw new PageQuestionRefusedException(PageQuestionProblem::PageTooLong, previous: $exception);
+        } catch (AiServiceRefusedException $exception) {
+            throw match ($exception->problem) {
+                AiServiceProblem::KeyRefused => new PageQuestionRefusedException(PageQuestionProblem::KeyRefused, previous: $exception),
+                AiServiceProblem::Other => new PageQuestionRefusedException(PageQuestionProblem::NoAnswer, previous: $exception),
+                default => new PageQuestionRefusedException(PageQuestionProblem::ServiceRefused, $exception->getMessage(), $exception),
+            };
         } catch (Throwable $exception) {
-            throw new PageQuestionRefusedException($this->provider->refusedTheKey($exception) ? PageQuestionProblem::KeyRefused : PageQuestionProblem::NoAnswer, previous: $exception);
+            throw new PageQuestionRefusedException(PageQuestionProblem::NoAnswer, previous: $exception);
         }
 
         $this->record($response, $data->siteId, $personId);
@@ -70,13 +83,14 @@ final readonly class AnswerPageQuestionAction
         $stored = json_decode($response->content, true);
         $stored = is_array($stored) ? $stored : [];
         // An answer that asks for anything else, such as publishing, is no answer.
-        $isInShape = array_diff_key($stored, ['answer' => true, 'suggestions' => true, ...$data->words === [] ? [] : ['changes' => true]]) === [];
+        $isInShape = array_diff_key($stored, ['answer' => true, 'suggestions' => true, ...$data->words === [] ? [] : ['changes' => true], ...$data->finds ? ['searches' => true] : []]) === [];
         $proposed = $stored['changes'] ?? null;
         $answer = PageAnswerData::fromStored($isInShape ? array_diff_key($stored, ['changes' => true]) : null);
 
         throw_if($answer->problem instanceof PageQuestionProblem, new PageQuestionRefusedException(PageQuestionProblem::NoAnswer));
 
-        $sources = [$data->question, $data->page, ...array_column($data->earlier, 'question')];
+        // The name of a page can hold a link that somebody wants in front of the owner. The places have links of their own.
+        $sources = [$data->question, ...$data->finds ? [] : [$data->page], ...array_column($data->earlier, 'question')];
         $proposed = is_array($proposed) ? $proposed : [];
         $changes = $this->usable($proposed, $data->words, $sources);
 
@@ -88,7 +102,19 @@ final readonly class AnswerPageQuestionAction
             ], array_slice($answer->suggestions, 0, self::MOST_SUGGESTIONS)),
             $changes,
             count($proposed) - count($changes),
+            $data->finds ? $this->searchable($answer->searches) : [],
         );
+    }
+
+    /**
+     * @param  list<string>  $searches
+     * @return list<string>
+     */
+    private function searchable(array $searches): array
+    {
+        $words = array_map(static fn (string $search): string => mb_substr(Str::squish(strip_tags($search)), 0, self::LONGEST_SEARCH), $searches);
+
+        return array_slice(array_values(array_unique(array_filter($words, static fn (string $search): bool => $search !== ''))), 0, self::MOST_SEARCHES);
     }
 
     /**

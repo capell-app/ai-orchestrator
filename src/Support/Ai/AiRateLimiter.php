@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Capell\AIOrchestrator\Support\Ai;
 
 use Capell\AIOrchestrator\Support\Ai\Cache\RateLimitCache;
+use Capell\Core\Exceptions\RefusedWithReasonException;
 use Illuminate\Support\Facades\Log;
-use RuntimeException;
 use Throwable;
 
 class AiRateLimiter
@@ -35,7 +35,7 @@ class AiRateLimiter
         $perMinute = $this->intConfig('requests_per_minute', 60);
         $limits = ['global' => $this->intConfig('global_requests_per_minute', $perMinute)];
 
-        if ($identifier !== null && $identifier !== '' && $identifier !== 'global') {
+        if (! in_array($identifier, [null, '', 'global'], true)) {
             $limits['user:' . $identifier] = $perMinute;
         }
 
@@ -55,7 +55,7 @@ class AiRateLimiter
                     $this->cache->giveBack($takenKey);
                 }
 
-                throw new RuntimeException('AI rate limit exceeded for ' . $key);
+                throw new RefusedWithReasonException((string) __('capell-ai-orchestrator::package.too_many_requests'));
             }
         }
     }

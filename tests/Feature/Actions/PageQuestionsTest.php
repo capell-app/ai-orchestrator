@@ -94,8 +94,8 @@ function refusalOf(Closure $ask): ?PageQuestionRefusedException
 {
     try {
         $ask();
-    } catch (PageQuestionRefusedException $exception) {
-        return $exception;
+    } catch (PageQuestionRefusedException $pageQuestionRefusedException) {
+        return $pageQuestionRefusedException;
     }
 
     return null;
@@ -248,6 +248,15 @@ it('lets nobody read or stop the question of somebody else', function (): void {
 
     expect(ReadPageAnswerAction::run($other, $question)->problem)->toBe(PageQuestionProblem::NoAnswer)
         ->and(ReadPageAnswerAction::run($person, $question)->answer)->toBe('Private.');
+});
+
+it('asks nothing when a worker comes after the person gave up', function (): void {
+    $fake = Prism::fake([pageAnswer(['answer' => 'Late.', 'suggestions' => []])]);
+    $question = AskAboutPageAction::run(User::factory()->createOne(), pageQuestion());
+    $this->travel(PageQuestionRows::GIVE_UP_AFTER_SECONDS + 1)->seconds();
+    workOn($question);
+
+    $fake->assertCallCount(0);
 });
 
 it('has one open question for each person, and gives up on one nobody works on', function (): void {
@@ -448,6 +457,7 @@ it('says to whom the words go and whether contact details are hidden', function 
     $settings->ai_provider = 'anthropic';
     $settings->prompts = [...$settings->prompts, 'redact_personal_data' => false];
     $settings->save();
+
     app()->forgetScopedInstances();
 
     expect(resolve(PrismProvider::class)->serviceName())->toBe('Anthropic')

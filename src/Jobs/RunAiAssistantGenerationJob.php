@@ -9,6 +9,7 @@ use Capell\AIOrchestrator\Data\AiAssistantGenerationData;
 use Capell\AIOrchestrator\Enums\AiGenerationRequestStatus;
 use Capell\AIOrchestrator\Models\AiGenerationRequest;
 use Capell\AIOrchestrator\Providers\AIOrchestratorServiceProvider;
+use Capell\AIOrchestrator\Support\Ai\PrismProvider;
 use Capell\Core\Actions\Extensions\RunUnderPackageAdmissionAction;
 use Filament\Notifications\Notification;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -88,6 +89,8 @@ final class RunAiAssistantGenerationJob implements ShouldBeUnique, ShouldQueue
             ]);
 
         if ($claimed !== 1) {
+            $this->comeBackWhileRunning();
+
             return;
         }
 
@@ -111,11 +114,28 @@ final class RunAiAssistantGenerationJob implements ShouldBeUnique, ShouldQueue
                 'expires_at' => now()->addDay(),
             ]);
 
-            $this->notify($data->actor, 'ai_assistant_generation_completed', true);
+            $nothingCameBack = $result->generated === [] && $result->failures !== [];
+            $this->notify($data->actor, $nothingCameBack ? 'ai_assistant_generation_failed' : 'ai_assistant_generation_completed', ! $nothingCameBack);
         } catch (Throwable $throwable) {
             // The failure is recorded and reported once; the row is terminal, so the job does not
             // rethrow into a queue retry that would pay for the same provider call again.
             $this->markFailed($request, $throwable);
+        }
+    }
+
+    /**
+     * Another worker has the request, or had it when it was killed. Leaving now would delete the last job for it, and a
+     * killed worker's request would stay Running with nobody told. So this job looks again once the claim has gone stale.
+     */
+    private function comeBackWhileRunning(): void
+    {
+        $isRunning = AiGenerationRequest::query()
+            ->whereKey($this->requestId)
+            ->where('status', AiGenerationRequestStatus::Running)
+            ->exists();
+
+        if ($isRunning) {
+            $this->release($this->timeout + 30);
         }
     }
 
@@ -128,7 +148,7 @@ final class RunAiAssistantGenerationJob implements ShouldBeUnique, ShouldQueue
 
         if ($updated === 1) {
             // Written through the model because error_message is an encrypted attribute.
-            $request->forceFill(['error_message' => mb_substr($exception->getMessage(), 0, 2_000)])->save();
+            $request->forceFill(['error_message' => mb_substr(PrismProvider::wordsFor($exception), 0, 2_000)])->save();
             $this->notify($this->actor($request->payload), 'ai_assistant_generation_failed', false);
         }
     }
@@ -152,6 +172,7 @@ final class RunAiAssistantGenerationJob implements ShouldBeUnique, ShouldQueue
             contentTargetLength: $this->positiveIntOrNull($payload['content_target_length'] ?? null),
             metaIncludeCurrent: ($payload['meta_include_current'] ?? false) === true,
             actor: $this->actor($payload),
+            currentMeta: $this->stringValue($payload['current_meta'] ?? null),
         );
     }
 

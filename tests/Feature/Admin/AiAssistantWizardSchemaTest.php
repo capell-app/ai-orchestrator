@@ -22,7 +22,7 @@ beforeEach(function (): void {
         dirname(__DIR__, 3) . '/database/settings',
     );
 
-    $settings = app(AIOrchestratorSettings::class);
+    $settings = resolve(AIOrchestratorSettings::class);
     $settings->prompts = array_merge($settings->prompts, [
         'title_generation' => true,
         'content_generation' => true,
@@ -36,7 +36,7 @@ beforeEach(function (): void {
  */
 function invokeWizardSchema(): array
 {
-    $extender = app(AiAssistantPageResourceExtender::class);
+    $extender = resolve(AiAssistantPageResourceExtender::class);
     $schema = $extender->actions()[0]->getSchema(Schema::make())?->getComponents();
 
     throw_unless(is_array($schema), RuntimeException::class, 'Expected AI assistant wizard schema array.');
@@ -81,7 +81,7 @@ function stepComponents(Step $step): array
 
     throw_unless(is_array($components), RuntimeException::class, 'Expected AI assistant step components array.');
 
-    return array_values(array_filter($components, static fn (mixed $component): bool => is_object($component)));
+    return array_values(array_filter($components, is_object(...)));
 }
 
 it('builds a wizard with exactly three steps', function (): void {
@@ -149,7 +149,8 @@ function mountAssistantForm(array $translations, ?int $activeTab): array
     $host = new AiAssistantFormHost;
     $host->data = ['translations' => $translations];
     $host->activeTab = $activeTab;
-    $action = app(AiAssistantPageResourceExtender::class)->actions()[0]->livewire($host);
+
+    $action = resolve(AiAssistantPageResourceExtender::class)->actions()[0]->livewire($host);
     $schema = $action->getSchema(Schema::make($host)->statePath('assistantData'));
     $action->mount(['schema' => $schema]);
 
@@ -173,6 +174,13 @@ it('prefills the selected translation when the assistant opens', function (int $
         'keywords' => $keywords,
     ]);
 })->with(['English' => [1, 1, 'alpha, beta'], 'French' => [2, 2, 'gamma, delta']]);
+
+it('opens with both current texts chosen as a starting point', function (): void {
+    $state = mountAssistantForm(uuidKeyedTranslations(), 1);
+
+    expect((bool) ($state['titleIncludeCurrent'] ?? false))->toBeTrue()
+        ->and((bool) ($state['metaIncludeCurrent'] ?? false))->toBeTrue();
+});
 
 it('opens without selecting a different translation for an invalid active tab', function (?int $tab): void {
     expect(mountAssistantForm(uuidKeyedTranslations(), $tab))->toMatchArray([

@@ -7,6 +7,7 @@ namespace Capell\AIOrchestrator\Actions;
 use Capell\AIOrchestrator\Data\AiAssistantGenerationData;
 use Capell\AIOrchestrator\Data\AiAssistantGenerationResultData;
 use Capell\AIOrchestrator\Data\AIOrchestratorRunData;
+use Capell\AIOrchestrator\Support\Ai\PrismProvider;
 use Illuminate\Support\Str;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
@@ -57,7 +58,7 @@ class GenerateAiAssistantFieldsAction
             try {
                 $generated[$field] = $this->runCapability($field, $data);
             } catch (Throwable $exception) {
-                $failures[$field] = $exception->getMessage();
+                $failures[$field] = PrismProvider::wordsFor($exception);
             }
         }
 
@@ -117,6 +118,9 @@ class GenerateAiAssistantFieldsAction
                 ],
                 static fn (mixed $value): bool => $value !== null,
             ),
+            'meta' => $data->metaIncludeCurrent && $data->currentMeta !== ''
+                ? $options + ['current_description' => $data->currentMeta]
+                : $options,
             default => $options,
         };
     }

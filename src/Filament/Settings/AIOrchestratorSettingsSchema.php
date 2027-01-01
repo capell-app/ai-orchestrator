@@ -6,8 +6,10 @@ namespace Capell\AIOrchestrator\Filament\Settings;
 
 use Capell\Admin\Filament\Contracts\HasSchema;
 use Capell\AIOrchestrator\Support\Ai\AiConnection;
+use Capell\AIOrchestrator\Support\Ai\AiModels;
 use Capell\AiSpendCaps\Settings\SpendCapSettings;
 use Capell\Core\Facades\CapellCore;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\KeyValue;
@@ -33,6 +35,7 @@ class AIOrchestratorSettingsSchema implements HasSchema
                 ->label(__('capell-ai-orchestrator::package.settings_provider'))
                 ->helperText(__('capell-ai-orchestrator::package.settings_provider_info'))
                 ->options(['openai' => 'OpenAI', 'anthropic' => 'Anthropic', 'gemini' => 'Google Gemini', 'ollama' => 'Ollama'])
+                ->live()
                 ->required(),
             TextInput::make('ai_api_key')
                 ->label(__('capell-ai-orchestrator::package.settings_api_key'))
@@ -49,10 +52,20 @@ class AIOrchestratorSettingsSchema implements HasSchema
                 ->statePath('prompts')
                 ->columnSpanFull()
                 ->schema([
+                    Checkbox::make('switched_on')
+                        ->label(__('capell-ai-orchestrator::package.settings_switched_on'))
+                        ->helperText(__('capell-ai-orchestrator::package.settings_switched_on_info'))
+                        ->default(true)
+                        ->columnSpanFull(),
                     TextInput::make('model')
                         ->label(__('capell-ai-orchestrator::package.settings_model'))
-                        ->helperText(__('capell-ai-orchestrator::package.settings_model_info'))
-                        ->placeholder(is_scalar($defaultModel = config('capell-ai-orchestrator.prism.model')) ? (string) $defaultModel : null),
+                        ->helperText(fn (Get $get): string => (string) __('capell-ai-orchestrator::package.settings_model_info', ['model' => self::modelWhenEmpty($get)]))
+                        ->placeholder(self::modelWhenEmpty(...))
+                        ->rule(static fn (Get $get): Closure => static function (string $attribute, mixed $value, Closure $fail) use ($get): void {
+                            if (is_string($value) && AiModels::belongsElsewhere(self::chosenProvider($get), $value)) {
+                                $fail((string) __('capell-ai-orchestrator::package.settings_model_elsewhere', ['model' => $value, 'recommended' => self::modelWhenEmpty($get)]));
+                            }
+                        }),
                     Textarea::make('brand_voice_tone')
                         ->label(__('capell-ai-orchestrator::package.settings_brand_voice_tone'))
                         ->helperText(__('capell-ai-orchestrator::package.settings_brand_voice_tone_info'))
@@ -209,6 +222,24 @@ class AIOrchestratorSettingsSchema implements HasSchema
         ];
     }
 
+    private static function chosenProvider(Get $get): string
+    {
+        $provider = $get('../ai_provider');
+
+        return is_string($provider) ? $provider : 'openai';
+    }
+
+    private static function modelWhenEmpty(Get $get): string
+    {
+        $allowed = $get('allowed_models');
+
+        return AiModels::choose(
+            self::chosenProvider($get),
+            is_array($allowed) ? array_values(array_filter($allowed, is_string(...))) : [],
+            config('capell-ai-orchestrator.prism.model'),
+        );
+    }
+
     /** A site can have its key from before the first budget was filled in, or in the server's configuration. */
     private static function assistantNeedsBudget(Get $get): bool
     {
@@ -216,7 +247,7 @@ class AIOrchestratorSettingsSchema implements HasSchema
 
         return CapellCore::isPackageAvailable('capell-app/layout-builder')
             && AiConnection::isPaid()
-            && ! (is_numeric($budget) && (float) $budget > 0.0);
+            && (! is_numeric($budget) || (float) $budget <= 0.0);
     }
 
     /** @return array{amount: int, currency: string} */

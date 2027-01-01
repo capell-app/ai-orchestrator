@@ -24,6 +24,7 @@ use Filament\Actions\Action;
 use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Textarea;
+use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\Wizard;
 use Filament\Schemas\Components\Wizard\Step;
@@ -329,6 +330,8 @@ it('records each applied field as unreviewed AI content, so the page cannot publ
     config()->set('capell-ai-orchestrator.prism.provider', 'openai');
     config()->set('capell-ai-orchestrator.prism.model', 'gpt-4o-mini');
 
+    app()->forgetScopedInstances();
+
     $editor = User::factory()->create();
     $page = Page::factory()->create();
     $this->actingAs($editor);
@@ -411,4 +414,19 @@ it('applies the output when the editor holds the lock themselves', function (): 
     ]);
 
     expect(asArray(asArray($host->data['translations'] ?? null)['uuid-fr'] ?? null)['title'])->toBe('New FR Title');
+});
+
+it('says that nothing was asked on a site without background work', function (): void {
+    $this->actingAsAdmin();
+    app()->detectEnvironment(static fn (): string => 'production');
+    config()->set(['queue.default' => 'of-the-site', 'queue.connections.of-the-site.driver' => 'sync', 'capell-ai-orchestrator.queue.connection' => null]);
+
+    $generated = generateAiAssistantPayload([
+        'fields' => ['title'],
+        'targetLanguageId' => 2,
+        'keywords' => 'seo, marketing',
+    ], stubApplyLivewire(['translations' => applyFormTranslations()]));
+
+    expect($generated)->toBe([]);
+    Notification::assertNotified(__('capell-ai-orchestrator::package.ai_assistant_not_asked'));
 });

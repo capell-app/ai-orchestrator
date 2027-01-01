@@ -48,7 +48,7 @@ return [
     'success' => 'Die Anfrage an den Bild-Doctor wurde abgeschlossen.',
     'queued' => 'Die Anfrage an den Bild-Doctor wurde in die Warteschlange gestellt.',
     'output_refused' => 'Der Bild-Doctor hat kein sicheres Ergebnis zur Anwendung geliefert.',
-    'source_unavailable' => 'Das Quellbild ist nicht mehr verfügbar.',
+    'source_unavailable' => 'Es wurde nichts geändert: Das Bild wurde geändert oder entfernt, oder Sie haben keinen Zugriff mehr darauf.',
     'batch_queued' => ':count Anfragen an den Bild-Doctor wurden in die Warteschlange gestellt.',
     'batch_daily_quota_reached' => 'Sie haben Ihr Stapelkontingent für den Bild-Doctor der letzten 24 Stunden ausgeschöpft, daher wurde nichts weiter in die Warteschlange gestellt und nichts weiter berechnet. Versuchen Sie es in :seconds Sekunden erneut, oder bitten Sie eine Administratorin oder einen Administrator, das Tageskontingent zu erhöhen.',
     'batch_quota_disabled' => 'Das Stapelkontingent für den Bild-Doctor ist auf 0 gesetzt, daher wurde nichts in die Warteschlange gestellt und nichts berechnet. Bitten Sie eine Administratorin oder einen Administrator, das Tageskontingent zu erhöhen.',

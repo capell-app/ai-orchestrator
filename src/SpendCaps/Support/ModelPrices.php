@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Capell\AiSpendCaps\Support;
 
+use Capell\AIOrchestrator\Actions\ResolveAIOrchestratorRuntimeSettingsAction;
+
 /**
  * Turns token counts into an estimated cost from the configured price list.
  */
@@ -18,6 +20,14 @@ final readonly class ModelPrices
 
         /** @var array<string, array{input?: float|int, output?: float|int}> $typed */
         $typed = is_array($prices) ? $prices : [];
+
+        $ownServerModels = config('capell-ai-spend-caps.own_server_models', []);
+
+        if (is_array($ownServerModels) && (ResolveAIOrchestratorRuntimeSettingsAction::run()->provider['provider'] ?? null) === 'ollama') {
+            foreach (array_filter($ownServerModels, is_string(...)) as $prefix) {
+                $typed[$prefix] ??= ['input' => 0.0, 'output' => 0.0];
+            }
+        }
 
         return new self($typed);
     }

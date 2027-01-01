@@ -60,6 +60,13 @@ final class AIOrchestratorCapabilityCatalogPage extends Page
         return (string) __('capell-ai-orchestrator::package.catalog_navigation_label');
     }
 
+    /** AI has one menu item. Whoever may connect a service gets that screen, and this one as its tab. */
+    #[Override]
+    public static function shouldRegisterNavigation(): bool
+    {
+        return self::$shouldRegisterNavigation && ! ConnectAiServicePage::canAccess();
+    }
+
     /** @return list<string> */
     #[Override]
     public static function getNavigationItemActiveRoutePattern(): array

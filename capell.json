@@ -39,6 +39,13 @@
     "contributes": [
         {
             "type": "admin-page",
+            "label": "Connect an AI service",
+            "class": "Capell\\AIOrchestrator\\Manifest\\AiOrchestratorAdminPageContribution",
+            "pageClass": "Capell\\AIOrchestrator\\Filament\\Pages\\ConnectAiServicePage",
+            "labelKey": "capell-ai-orchestrator::connect.title"
+        },
+        {
+            "type": "admin-page",
             "label": "AI Orchestrator Capability Catalogue",
             "class": "Capell\\AIOrchestrator\\Manifest\\AiOrchestratorAdminPageContribution",
             "pageClass": "Capell\\AIOrchestrator\\Filament\\Pages\\AIOrchestratorCapabilityCatalogPage",
@@ -279,6 +286,11 @@
             }
         ],
         "screenshots": [
+            {
+                "path": "docs/screenshots/ai-orchestrator-close-up.webp",
+                "alt": "AI settings window with a provider list set to OpenAI and an API key field.",
+                "caption": "Choose one AI provider and model for the whole site, with the key stored encrypted."
+            },
             {
                 "path": "docs/assets/marketplace/beta-contract.svg",
                 "alt": "Dark illustration of four linked steps, register, govern, approve and show, marked as artwork and not a product screen.",

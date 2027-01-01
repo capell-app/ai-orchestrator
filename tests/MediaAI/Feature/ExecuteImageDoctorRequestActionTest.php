@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 use Capell\Admin\Enums\ResourceEnum;
 use Capell\Admin\Support\AdminSurfaceLookup;
+use Capell\AIOrchestrator\Models\AIGenerationHistory;
+use Capell\AiSpendCaps\Settings\SpendCapSettings;
 use Capell\Core\Enums\MediaCollectionEnum;
 use Capell\Core\Models\Language;
 use Capell\Core\Models\Media;
@@ -193,6 +195,31 @@ it('returns an applied result when localized metadata is written', function (): 
         ->toBe('Blue bottle prepared for the summer catalogue.');
 });
 
+it('asks no image service for a person who has used up their daily limit, and says why', function (): void {
+    $fixture = createImageDoctorExecutionFixture();
+    $doctor = new RecordingImageDoctor;
+    app()->instance(ImageDoctor::class, $doctor);
+    $settings = new SpendCapSettings;
+    $settings->per_user_daily_limit = 1.0;
+
+    app()->instance(SpendCapSettings::class, $settings);
+    AIGenerationHistory::query()->create([
+        'action' => 'page_question',
+        'model' => 'gpt-4o',
+        'prompt_tokens' => 1_000_000,
+        'completion_tokens' => 1_000_000,
+        'total_tokens' => 2_000_000,
+        'duration' => 0.1,
+        'created_by_user_id' => $fixture['actor']->getKey(),
+    ]);
+
+    $result = ExecuteImageDoctorRequestAction::run($fixture['context'], imageDoctorExecutionRequest());
+
+    expect($doctor->calls)->toBe(0)
+        ->and($result->outcome)->toBe(ImageDoctorExecutionOutcome::Refused)
+        ->and($result->message)->toBe(__('capell-ai-orchestrator::spend-caps.denied_daily_limit'));
+});
+
 it('returns a refused result when successful provider output is not safe to apply', function (): void {
     $fixture = createImageDoctorExecutionFixture();
     app()->instance(
@@ -215,9 +242,18 @@ it('returns a non-retryable refused result when the source image was deleted', f
     $request = imageDoctorExecutionRequest();
     $fixture['media']->delete();
 
-    $result = ExecuteImageDoctorRequestAction::run($fixture['context'], $request);
+    $result = ExecuteImageDoctorRequestAction::run(
+        $fixture['context'],
+        $request,
+        $fixture['actor']::class,
+        imageDoctorExecutionModelKey($fixture['actor']),
+    );
 
-    expect($result->outcome)->toBe(ImageDoctorExecutionOutcome::Refused)
+    $notice = DatabaseNotification::query()->sole();
+
+    expect($notice->getAttribute('notifiable_id'))->toEqual($fixture['actor']->getKey())
+        ->and($notice->data['title'] ?? null)->toBe(__('capell-ai-orchestrator::media-ai.source_unavailable'))
+        ->and($result->outcome)->toBe(ImageDoctorExecutionOutcome::Refused)
         ->and($result->outcome->shouldRetry())->toBeFalse()
         ->and($result->message)->toBe(__('capell-ai-orchestrator::media-ai.source_unavailable'));
 });

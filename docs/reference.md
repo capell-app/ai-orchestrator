@@ -21,6 +21,7 @@ AI Orchestrator is an **Available** Capell package in the **Capell AI** product 
 
 - `Capell\AIOrchestrator\Providers\MigrationMetadataServiceProvider`
 - `Capell\AIOrchestrator\Providers\AIOrchestratorServiceProvider`
+- `RegistersAdminAssistant`
 - `RegistersMediaAI`
 - `RegistersSpendCaps`
 
@@ -46,6 +47,7 @@ AI Orchestrator is an **Available** Capell package in the **Capell AI** product 
 - `packages/ai-orchestrator/database/settings/2026_05_10_190871_01_create_ai-orchestrator_settings.php`
 - `packages/ai-orchestrator/database/settings/2026_09_04_213000_01_encrypt_ai_orchestrator_api_key.php`
 - `packages/ai-orchestrator/database/settings/2026_12_17_000001_01_move_spend_limits_into_ai_orchestrator_settings.php`
+- `packages/ai-orchestrator/database/settings/2026_12_29_000001_01_leave_ai_models_that_openai_switches_off.php`
 
 ### Settings classes
 
@@ -62,7 +64,12 @@ AI Orchestrator is an **Available** Capell package in the **Capell AI** product 
 
 - `HasAITabs`
 - `AIOrchestratorCapabilityCatalogPage`
+- `ConnectAiServicePage`
 - `AIOrchestratorSettingsSchema`
+
+### Livewire components
+
+- `AdminAssistant`
 
 ### Extension contracts
 
@@ -96,6 +103,7 @@ AI Orchestrator is an **Available** Capell package in the **Capell AI** product 
 - `RewriteContentAction`
 - `SuggestMetaDescriptionsAction`
 - `SuggestPageTitlesAction`
+- `ConnectAiServiceAction`
 - `GenerateAiAssistantFieldsAction`
 - `ListAIOrchestratorCapabilitiesAction`
 - `AnswerPageQuestionAction`
@@ -106,6 +114,7 @@ AI Orchestrator is an **Available** Capell package in the **Capell AI** product 
 - `RegisterAIOrchestratorModuleAction`
 - `ResolveAIOrchestratorRuntimeSettingsAction`
 - `RunAIOrchestratorCapabilityAction`
+- `TestAiServiceAction`
 
 ### Data objects
 
@@ -128,6 +137,7 @@ AI Orchestrator is an **Available** Capell package in the **Capell AI** product 
 - `ValidatedProviderOutputData`
 - `AiAssistantGenerationData`
 - `AiAssistantGenerationResultData`
+- `AiServiceTestData`
 - `PageAnswerData`
 - `PageQuestionData`
 
@@ -169,8 +179,15 @@ AI Orchestrator is an **Available** Capell package in the **Capell AI** product 
 
 ### Blade views
 
+- `packages/ai-orchestrator/resources/views/assistant/button.blade.php`
+- `packages/ai-orchestrator/resources/views/assistant/forget.blade.php`
+- `packages/ai-orchestrator/resources/views/assistant/mount.blade.php`
+- `packages/ai-orchestrator/resources/views/assistant/panel.blade.php`
+- `packages/ai-orchestrator/resources/views/assistant/script.blade.php`
 - `packages/ai-orchestrator/resources/views/filament/pages/capability-catalog.blade.php`
+- `packages/ai-orchestrator/resources/views/filament/pages/connect.blade.php`
 - `packages/ai-orchestrator/resources/views/filament/pages/usage.blade.php`
+- `packages/ai-orchestrator/resources/views/livewire/admin-assistant.blade.php`
 
 
 ## Data Model

@@ -103,3 +103,20 @@ it('adds up no spending on a site that has set no limits', function (): void {
     expect((new SpendCapChecker)->providerCallDenial(1))->toBeNull()
         ->and(collect(DB::getQueryLog())->pluck('query')->filter(static fn (mixed $query): bool => is_string($query) && str_contains($query, 'ai_generation_histories'))->all())->toBe([]);
 });
+
+it('refuses a model that belongs to another service than the chosen one', function (): void {
+    $settings = resolve(AIOrchestratorSettings::class);
+    $settings->ai_provider = 'anthropic';
+    $settings->save();
+
+    $refused = null;
+
+    try {
+        spendLimitsForm(['model' => 'gpt-6-luna'])->getState();
+    } catch (ValidationException $validationException) {
+        $refused = array_keys($validationException->errors());
+    }
+
+    expect($refused)->toBe(['data.prompts.model'])
+        ->and(data_get(spendLimitsForm(['model' => 'claude-sonnet-5-6'])->getState(), 'prompts.model'))->toBe('claude-sonnet-5-6');
+});

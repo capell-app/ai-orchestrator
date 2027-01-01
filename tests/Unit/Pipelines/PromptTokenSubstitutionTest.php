@@ -10,6 +10,7 @@ use Capell\AIOrchestrator\Support\Ai\AiRateLimiter;
 use Capell\AIOrchestrator\Support\Ai\AiResponse;
 use Capell\AIOrchestrator\Support\Ai\AiResponseParser;
 use Capell\AIOrchestrator\Support\Ai\Cache\RateLimitCache;
+use Capell\AIOrchestrator\Support\Ai\Context\ContentActionContext;
 use Capell\AIOrchestrator\Support\Ai\Pipelines\GenerateContentPipeline;
 use Capell\AIOrchestrator\Support\Ai\Pipelines\SuggestMetaDescriptionsPipeline;
 use Capell\AIOrchestrator\Support\Ai\Pipelines\SuggestTitlesPipeline;
@@ -17,6 +18,7 @@ use Capell\AIOrchestrator\Support\Ai\PrismProvider;
 use Capell\AIOrchestrator\Support\Ai\PromptData;
 use Capell\AIOrchestrator\Support\Ai\PromptRepository;
 use Capell\AIOrchestrator\Tests\Support\PromptTokenCapture;
+use Capell\Core\Models\Language;
 use Mockery\MockInterface;
 
 function aiOrchestratorTokenCapture(): PromptTokenCapture
@@ -71,6 +73,24 @@ it('substitutes every meta description prompt token before calling the provider'
     ));
 
     expect($capture->messages[1]['content'])->toStartWith(PromptData::block('content', 'Page body') . '|' . PromptData::block('keywords', 'widgets'));
+});
+
+it('gives the provider the current meta description to start from', function (): void {
+    $capture = aiOrchestratorTokenCapture();
+    $pipeline = new SuggestMetaDescriptionsPipeline(
+        new PromptRepository(['meta_description' => ['system' => 'Meta system', 'user_template' => '{{content}}', 'model' => 'test-model']]),
+        aiOrchestratorTokenProvider($capture, '- Description'),
+        new AiResponseParser,
+        new AiRateLimiter(resolve(RateLimitCache::class), ['enabled' => false]),
+    );
+
+    $pipeline->execute(AiGenerationInputData::forContextAction(
+        'SuggestMetaDescriptionsAction',
+        aiOrchestratorTokenContext(),
+        ['current_description' => 'Hand-made tables since 1952.'],
+    ));
+
+    expect($capture->messages[1]['content'])->toContain('Hand-made tables since 1952.');
 });
 
 it('substitutes every content prompt token before calling the provider', function (): void {
@@ -171,9 +191,9 @@ function aiOrchestratorTokenContext(): AiActionContextInterface
 }
 
 dataset('hostile pipelines', [
-    'titles' => ['title_generation', fn (PromptRepository $p, PrismProvider $v) => new SuggestTitlesPipeline($p, $v, new AiResponseParser, new AiRateLimiter(resolve(RateLimitCache::class), ['enabled' => false])), 'SuggestPageTitlesAction'],
-    'meta descriptions' => ['meta_description', fn (PromptRepository $p, PrismProvider $v) => new SuggestMetaDescriptionsPipeline($p, $v, new AiResponseParser, new AiRateLimiter(resolve(RateLimitCache::class), ['enabled' => false])), 'SuggestMetaDescriptionsAction'],
-    'content' => ['content_generation', fn (PromptRepository $p, PrismProvider $v) => new GenerateContentPipeline($p, $v, new AiRateLimiter(resolve(RateLimitCache::class), ['enabled' => false])), 'GeneratorPageContentAction'],
+    'titles' => ['title_generation', fn (PromptRepository $p, PrismProvider $v): SuggestTitlesPipeline => new SuggestTitlesPipeline($p, $v, new AiResponseParser, new AiRateLimiter(resolve(RateLimitCache::class), ['enabled' => false])), 'SuggestPageTitlesAction'],
+    'meta descriptions' => ['meta_description', fn (PromptRepository $p, PrismProvider $v): SuggestMetaDescriptionsPipeline => new SuggestMetaDescriptionsPipeline($p, $v, new AiResponseParser, new AiRateLimiter(resolve(RateLimitCache::class), ['enabled' => false])), 'SuggestMetaDescriptionsAction'],
+    'content' => ['content_generation', fn (PromptRepository $p, PrismProvider $v): GenerateContentPipeline => new GenerateContentPipeline($p, $v, new AiRateLimiter(resolve(RateLimitCache::class), ['enabled' => false])), 'GeneratorPageContentAction'],
 ]);
 
 it('keeps hostile page content and keywords inside data blocks and hardens the system prompt', function (string $key, Closure $make, string $action): void {
@@ -194,11 +214,28 @@ it('keeps hostile page content and keywords inside data blocks and hardens the s
         ->and($user)->toContain(PromptData::block('content', $hostile));
 })->with('hostile pipelines');
 
+it('asks for the language version the editor picked, also when the page is still empty', function (string $key, Closure $make, string $action): void {
+    Language::factory()->english()->create();
+    $german = Language::factory()->german()->createOne();
+    $capture = aiOrchestratorTokenCapture();
+    $pipeline = $make(
+        new PromptRepository([$key => ['system' => 'Original system', 'user_template' => '{{content}}|{{keywords}}', 'model' => 'test-model']]),
+        aiOrchestratorTokenProvider($capture, '- Ergebnis'),
+    );
+
+    $pipeline->execute(AiGenerationInputData::forContextAction(
+        $action,
+        new ContentActionContext(content: '', keywords: 'garden tools', languageId: (int) $german->id),
+    ));
+
+    expect($capture->messages[0]['content'])->toContain($german->name . ' (de)')->toEndWith(PromptData::SYSTEM_RULE);
+})->with('hostile pipelines');
+
 function aiOrchestratorHostileContext(string $hostile): AiActionContextInterface
 {
-    return new class($hostile) implements AiActionContextInterface
+    return new readonly class($hostile) implements AiActionContextInterface
     {
-        public function __construct(private readonly string $hostile) {}
+        public function __construct(private string $hostile) {}
 
         #[Override]
         public function getContent(): string
